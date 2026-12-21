@@ -76,6 +76,20 @@ describe('runCancellableTasks', () => {
     expect(queued).not.toHaveBeenCalled();
   });
 
+  it('rejects with undefined when a task throws undefined, not with an AbortError', async () => {
+    const throwsUndefined = async () => {
+      await tick();
+      return Promise.reject<never>(undefined);
+    };
+
+    const rejection = await runCancellableTasks([throwsUndefined], 1).then(
+      () => 'resolved',
+      (error: unknown) => ({ error }),
+    );
+
+    expect(rejection).toEqual({ error: undefined });
+  });
+
   it('rejects with the caller reason even when a task fails with its own error', async () => {
     const controller = new AbortController();
     const reason = { code: 'CALLER_STOP' };

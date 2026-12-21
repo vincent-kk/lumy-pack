@@ -19,6 +19,7 @@ export async function runCancellableTasks<T>(
   const taskSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
   const run = concurrencyLimit(limit);
   const results = new Array<T>(tasks.length);
+  let firstFailure: { error: unknown } | undefined;
 
   await Promise.allSettled(
     tasks.map((task, index) =>
@@ -27,6 +28,7 @@ export async function runCancellableTasks<T>(
         try {
           results[index] = await task(taskSignal);
         } catch (error) {
+          firstFailure ??= { error };
           stop.abort(error);
           throw error;
         }
@@ -35,6 +37,6 @@ export async function runCancellableTasks<T>(
   );
 
   signal?.throwIfAborted();
-  stop.signal.throwIfAborted();
+  if (firstFailure) throw firstFailure.error;
   return results;
 }

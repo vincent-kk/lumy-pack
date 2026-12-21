@@ -365,7 +365,7 @@ const result = await extractScenes({
 
 ### 중단
 
-`signal`에 `AbortSignal`을 넘기면 실행을 멈출 수 있습니다. `signal`을 넘기지 않으면 동작은 지금과 같습니다.
+`signal`에 `AbortSignal`을 넘기면 실행을 멈출 수 있습니다. `signal`을 넘기지 않으면 결과는 지금과 같습니다.
 
 ```typescript
 const controller = new AbortController();
@@ -394,7 +394,7 @@ try {
 - 같은 프로세스 안의 작업은 다음 확인 지점에서 멈춥니다. 확인 지점은 단계 사이(입력·메타데이터·추출·분석·선택·컨택트 시트·결과 쓰기), 분할된 영상의 각 세그먼트 시작 전, 프레임 쌍 10개 단위인 각 분석 배치 시작 전입니다.
 - 시작한 도구와 세그먼트가 모두 멈춘 뒤 reject합니다. reject 값은 `signal.reason` 그 자체입니다. 기본값은 이름이 `AbortError`인 `DOMException`이고, `controller.abort(reason)`에 넘긴 값은 `Error`가 아니어도 감싸지 않고 그대로 전달합니다.
 - `debug`가 아니면 임시 작업 공간을 지웁니다. 정리 중 오류가 나도 reject 값은 중단 사유 그대로입니다.
-- 이미 abort된 신호로 호출하면 작업 공간도 도구도 만들지 않고 바로 reject합니다.
+- 이미 abort된 신호로 호출하면 옵션 검증 뒤 작업 공간도 도구도 만들지 않고 바로 reject합니다.
 - 결과 쓰기가 시작된 뒤에 온 abort는 반영되지 않으며, 호출은 결과를 반환합니다.
 
 `signal`은 라이브러리 API 전용이며 CLI는 사용하지 않습니다.

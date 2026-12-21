@@ -365,7 +365,7 @@ const result = await extractScenes({
 
 ### Cancellation
 
-Pass an `AbortSignal` as `signal` to stop a run. Without `signal`, behavior is unchanged.
+Pass an `AbortSignal` as `signal` to stop a run. Without `signal`, results are unchanged.
 
 ```typescript
 const controller = new AbortController();
@@ -394,7 +394,7 @@ When the signal aborts:
 - In-process work stops at the next checkpoint: between stages (input, metadata, extraction, analysis, selection, contact sheet, output), before each segment of a split video, and before each analysis batch of 10 frame pairs.
 - The promise rejects after every started tool and segment has stopped. The rejection value is `signal.reason` itself: a `DOMException` named `AbortError` by default, or the value passed to `controller.abort(reason)`, unwrapped even when it is not an `Error`.
 - The temporary workspace is removed unless `debug` is set. A cleanup failure never replaces the abort reason.
-- An already aborted signal rejects before any workspace or tool is created.
+- An already aborted signal rejects, after option validation, before any workspace or tool is created.
 - An abort that arrives after output writing has started is not observed; the call returns its result.
 
 `signal` applies to the library API only; the CLI does not use it.
