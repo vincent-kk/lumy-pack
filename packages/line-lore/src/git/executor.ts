@@ -3,6 +3,30 @@ import { execa } from 'execa';
 import { LineLoreError, LineLoreErrorCode } from '../errors.js';
 import type { GitExecOptions, GitExecResult } from '../types/index.js';
 
+interface FinishState {
+  exitCode?: number;
+  failed?: boolean;
+  timedOut?: boolean;
+}
+
+/**
+ * Turns a process that did not finish into an error: with `reject: false`, execa reports a
+ * timeout, a kill, or an output over `maxBuffer` as a result without an exit code.
+ */
+function throwIfUnfinished(
+  result: FinishState,
+  label: string,
+  failCode: LineLoreErrorCode,
+  context: Record<string, unknown>,
+): void {
+  if (result.timedOut) {
+    throw new LineLoreError(LineLoreErrorCode.GIT_TIMEOUT, `${label} timed out`, context);
+  }
+  if (result.failed && result.exitCode === undefined) {
+    throw new LineLoreError(failCode, `${label} did not finish`, context);
+  }
+}
+
 async function execCommand(
   command: string,
   args: string[],
@@ -19,6 +43,12 @@ async function execCommand(
       reject: false,
     });
 
+    throwIfUnfinished(result, `${command} ${args[0]}`, failCode, {
+      command,
+      args,
+      timeout,
+      cwd,
+    });
     const exitCode = result.exitCode ?? 0;
 
     if (exitCode !== 0 && !allowExitCodes.includes(exitCode)) {
@@ -93,6 +123,12 @@ export async function gitPipe(
       reject: false,
     }).pipe('git', consumerArgs, { cwd, timeout, reject: false });
 
+    throwIfUnfinished(result, 'git pipe', LineLoreErrorCode.GIT_COMMAND_FAILED, {
+      command: 'git',
+      args: pipeArgs,
+      timeout,
+      cwd,
+    });
     const exitCode = result.exitCode ?? 0;
 
     if (exitCode !== 0) {

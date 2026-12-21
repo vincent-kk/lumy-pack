@@ -90,7 +90,6 @@ const mockFindPatchIdMatch = findPatchIdMatch as ReturnType<typeof vi.fn>;
 const COMMIT_SHA = 'aaaa1111111111111111111111111111111111aa';
 const MERGE_SHA = 'bbbb2222222222222222222222222222222222bb';
 const PARENT1 = 'cccc3333333333333333333333333333333333cc';
-const PARENT2 = 'dddd4444444444444444444444444444444444dd';
 
 /**
  * Build a minimal git blame --porcelain block for one line.
@@ -185,19 +184,19 @@ describe('trace() — noCache option', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // findMergeCommit (first-parent) — finds merge commit
+    // readCommitFacts — human-committed subject, so no L1 confirmation
     mockGitExec.mockResolvedValueOnce(
-      gitOk(
-        `${MERGE_SHA} ${PARENT1} ${PARENT2} Merge pull request #42 from feature/branch\n`,
-      ),
+      gitOk(`${PARENT1}\x1fwork in progress\x1fDev\x1fdev@example.com`),
     );
-    // isAncestor(target, firstParent) → not ancestor
+    // chooseBaseRef — not an ancestor of the remote HEAD (exit code 1) → HEAD
     mockGitExec.mockResolvedValueOnce(
       Promise.resolve({ stdout: '', stderr: '', exitCode: 1 }),
     );
-    // isAncestor(target, secondParent) → is ancestor
+    // readAncestryGraph — one merge whose second parent is the blamed commit
     mockGitExec.mockResolvedValueOnce(
-      Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
+      gitOk(
+        `${MERGE_SHA}\x1f${PARENT1} ${COMMIT_SHA}\x1fMerge pull request #42 from feature/branch\n`,
+      ),
     );
 
     const result = await trace({ file: 'src/foo.ts', line: 1, noCache: true });

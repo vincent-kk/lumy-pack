@@ -16,12 +16,7 @@ export {
   traceByAst,
 } from './ast-diff/index.js';
 
-export {
-  extractPRFromMergeMessage,
-  findMergeCommit,
-  findMergeCommits,
-} from './ancestry/index.js';
-export type { AncestryResult } from './ancestry/index.js';
+export { extractPRFromMergeMessage } from './ancestry/index.js';
 
 export {
   computePatchId,

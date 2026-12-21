@@ -113,12 +113,12 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
     repo.checkout('integration');
     repo.merge(
       'feature/add-helper',
-      'Merge pull request #20 from feature/add-helper',
+      'Merge pull request #20 from test/feature/add-helper',
     );
 
     // Merge integration into main (PR#100)
     repo.checkout('main');
-    repo.merge('integration', 'Merge pull request #100 from integration');
+    repo.merge('integration', 'Merge pull request #100 from test/integration');
 
     // Level 1 (unauthenticated) — relies on ancestry-path + verification
     const adapter = createUnauthenticatedAdapter();
@@ -239,7 +239,7 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
   it('Strategy reorder: Level 2 API direct lookup finds correct PR before ancestry', async () => {
     /**
      * Simple test: verify that at Level 2, getPRForCommit(commitSha) is called
-     * before findMergeCommit, and the correct PR is returned directly.
+     * before the ancestry graph is read, and the correct PR is returned directly.
      */
 
     // A: initial

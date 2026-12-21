@@ -2,22 +2,14 @@ import type { RepoIdentity } from '../../cache/index.js';
 import { ShardedCache } from '../../cache/index.js';
 import type {
   CachedPRInfo,
+  Confidence,
   GitExecOptions,
-  PRInfo,
   PlatformAdapter,
 } from '../../types/index.js';
-import {
-  extractPRFromMergeMessage,
-  findMergeCommits,
-  getCommitSubject,
-} from '../ancestry/index.js';
 import { findPatchIdMatch } from '../patch-id/index.js';
 
-export type ResolvedVia = 'api' | 'ancestry' | 'message' | 'patch-id';
-
-export interface PRLookupResult extends PRInfo {
-  resolvedVia: ResolvedVia;
-}
+import { resolveLocalPR } from './local-rules/resolve-local-pr.js';
+import type { PRLookupResult, ResolvedVia } from './pr-lookup-result.js';
 
 const cacheRegistry = new Map<string, ShardedCache<CachedPRInfo>>();
 
@@ -30,14 +22,14 @@ function getCache(
   noCache?: boolean,
 ): ShardedCache<CachedPRInfo> {
   if (noCache) {
-    return new ShardedCache<CachedPRInfo>('pr', { repoId, enabled: false });
+    return new ShardedCache<CachedPRInfo>('pr-v2', { repoId, enabled: false });
   }
   const key = repoKey(
     repoId ?? { host: '_local', owner: '_', repo: '_default' },
   );
   let cache = cacheRegistry.get(key);
   if (!cache) {
-    cache = new ShardedCache<CachedPRInfo>('pr', { repoId });
+    cache = new ShardedCache<CachedPRInfo>('pr-v2', { repoId });
     cacheRegistry.set(key, cache);
   }
   return cache;
@@ -53,6 +45,7 @@ function toCachedPR(pr: PRLookupResult): CachedPRInfo {
     baseBranch: pr.baseBranch,
     mergedAt: pr.mergedAt ? new Date(pr.mergedAt).getTime() : undefined,
     resolvedVia: pr.resolvedVia,
+    confidence: pr.confidence,
   };
 }
 
@@ -65,6 +58,8 @@ function fromCachedPR(cached: CachedPRInfo): PRLookupResult {
         ? new Date(cached.mergedAt).toISOString()
         : String(cached.mergedAt);
   }
+  const resolvedVia =
+    (cached.resolvedVia as ResolvedVia) ?? (cached.url ? 'api' : 'message');
   return {
     number: cached.number,
     title: cached.title,
@@ -74,8 +69,12 @@ function fromCachedPR(cached: CachedPRInfo): PRLookupResult {
     baseBranch: cached.baseBranch,
     mergedAt,
     // Preserve original resolvedVia; fallback to url heuristic for legacy cache entries
-    resolvedVia:
-      (cached.resolvedVia as ResolvedVia) ?? (cached.url ? 'api' : 'message'),
+    resolvedVia,
+    confidence:
+      (cached.confidence as Confidence | undefined) ??
+      (resolvedVia === 'api' || resolvedVia === 'ancestry'
+        ? 'exact'
+        : 'heuristic'),
   };
 }
 
@@ -85,10 +84,12 @@ export interface PRLookupOptions extends GitExecOptions {
   cacheOnly?: boolean;
   deep?: boolean;
   repoId?: RepoIdentity;
-  /** Skip Strategy 5 (patch-id scan) — set automatically for partial clone environments */
+  /** Skip Strategy 4 (patch-id scan) — set automatically for partial clone environments */
   skipPatchIdScan?: boolean;
   /** Platform type for platform-aware merge message parsing */
   platform?: string;
+  /** Remote whose HEAD is the preferred base for ancestry (default `origin`) */
+  remote?: string;
 }
 
 const DEEP_SCAN_DEPTH = 2000;
@@ -98,9 +99,9 @@ const MAX_RECURSION_DEPTH = 2;
  * Multi-strategy PR lookup pipeline:
  *   Strategy 1: Cache
  *   Strategy 2: API direct (ground truth — Level 2)
- *   Strategy 3: Ancestry-path + merge commit verification (structural proof)
- *   Strategy 4: Blame commit message parsing (heuristic — squash merge detection)
- *   Strategy 5: Patch-ID matching + recursion (last resort)
+ *   Strategy 3: Local rules (L3g): GitHub-committed `(#N)`, own merge subject,
+ *               merge chain from the ancestry graph, unconfirmed fallbacks
+ *   Strategy 4: Patch-ID matching + recursion (last resort)
  */
 export async function lookupPR(
   commitSha: string,
@@ -121,108 +122,39 @@ export async function lookupPR(
   if (adapter) {
     const directPR = await adapter.getPRForCommit(commitSha);
     if (directPR?.mergedAt) {
-      const result: PRLookupResult = { ...directPR, resolvedVia: 'api' };
+      const result: PRLookupResult = {
+        ...directPR,
+        resolvedVia: 'api',
+        confidence: 'exact',
+      };
       await cache.set(commitSha, toCachedPR(result));
       return result;
     }
   }
 
-  // Strategy 3: Ancestry-path + multi-candidate search with API fallback
-  // Searches both first-parent and full ancestry paths for merge commits.
-  // For each candidate: try message extraction first, then API fallback.
-  // This handles bulk merges (non-standard messages) and nested merges (feature→dev→main).
-  let mergeBasedPR: PRLookupResult | null = null;
-  const mergeCandidates = await findMergeCommits(commitSha, options);
-  // Track whether ancestry found merge commits (regardless of PR result).
-  // When true, skip expensive Strategy 5 (patch-id scan) — the commit
-  // reached HEAD through a verified merge path, so patch-id is unlikely
-  // to discover anything new.
-  const hasAncestryMerges = mergeCandidates.length > 0;
-
-  for (const candidate of mergeCandidates) {
-    // 3a: Extract PR number from merge commit message
-    const prNumber = extractPRFromMergeMessage(
-      candidate.subject,
-      options?.platform,
-    );
-
-    if (prNumber) {
-      if (adapter) {
-        const prInfo = await adapter.getPRForCommit(
-          candidate.mergeCommitSha,
-        );
-        if (prInfo?.mergedAt) {
-          mergeBasedPR = { ...prInfo, resolvedVia: 'ancestry' };
-        }
-      }
-
-      if (!mergeBasedPR) {
-        mergeBasedPR = {
-          number: prNumber,
-          title: candidate.subject,
-          author: '',
-          url: '',
-          mergeCommit: candidate.mergeCommitSha,
-          baseBranch: '',
-          resolvedVia: 'ancestry',
-        };
-      }
-      break; // PR number found in message — use this candidate
-    }
-
-    // 3b: API fallback — merge commit found but message has no PR number
-    // Handles bulk merges created via PR but with non-standard messages
-    if (adapter) {
-      const mergeCommitPR = await adapter.getPRForCommit(
-        candidate.mergeCommitSha,
-      );
-      if (mergeCommitPR?.mergedAt) {
-        mergeBasedPR = { ...mergeCommitPR, resolvedVia: 'ancestry' };
-        break;
-      }
-    }
+  const local = await resolveLocalPR(commitSha, adapter, {
+    exec: {
+      cwd: options?.cwd,
+      timeout: options?.timeout,
+      warnings: options?.warnings,
+    },
+    remote: options?.remote ?? 'origin',
+    repoId: options?.repoId,
+    platform: options?.platform,
+    deep: Boolean(options?.deep),
+  });
+  if (local.answer) {
+    await cache.set(commitSha, toCachedPR(local.answer));
+    return local.answer;
   }
 
-  if (mergeBasedPR) {
-    if (!options?.deep || mergeBasedPR.mergedAt) {
-      await cache.set(commitSha, toCachedPR(mergeBasedPR));
-      return mergeBasedPR;
-    }
-  }
-
-  // Strategy 4: Blame commit message parsing (heuristic — squash merge detection)
-  // Handles squash merges invisible to --merges (single parent, no merge commit).
-  // Runs after ancestry to ensure structural proof is preferred over heuristic.
-  const commitSubject = await getCommitSubject(commitSha, options);
-  if (commitSubject) {
-    const directPrNumber = extractPRFromMergeMessage(
-      commitSubject,
-      options?.platform,
-    );
-    if (directPrNumber) {
-      const subjectPR: PRLookupResult = {
-        number: directPrNumber,
-        title: commitSubject,
-        author: '',
-        url: '',
-        mergeCommit: commitSha,
-        baseBranch: '',
-        resolvedVia: 'message',
-      };
-      await cache.set(commitSha, toCachedPR(subjectPR));
-      return subjectPR;
-    }
-  }
-
-  // Strategy 5: Patch-ID matching (expensive — streams full log through patch-id)
-  // Skip when: partial clone, max recursion depth, or ancestry found merge commits
-  // but none had PRs (the commit reached HEAD through a verified no-PR merge path,
-  // so patch-id scanning is unlikely to discover anything new).
+  // Strategy 4: Patch-ID matching (expensive — streams full log through patch-id)
+  // Skip when: partial clone, max recursion depth, or a merge chain carried the commit.
   // In deep mode, always attempt patch-id for maximum coverage.
   if (
     !options?.skipPatchIdScan &&
     _recursionDepth < MAX_RECURSION_DEPTH &&
-    (!hasAncestryMerges || options?.deep)
+    (local.chainEmpty || options?.deep)
   ) {
     const patchIdMatch = await findPatchIdMatch(commitSha, {
       ...options,
@@ -242,11 +174,10 @@ export async function lookupPR(
     }
   }
 
-  // Deep mode fallback: if ancestry found a PR but we fell through to
-  // search for a better result (with mergedAt), return the ancestry result.
-  if (mergeBasedPR) {
-    await cache.set(commitSha, toCachedPR(mergeBasedPR));
-    return mergeBasedPR;
+  // Deep mode: an unconfirmed local answer outranks nothing once patch-id found nothing.
+  if (local.deferred) {
+    await cache.set(commitSha, toCachedPR(local.deferred));
+    return local.deferred;
   }
 
   return null;

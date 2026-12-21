@@ -200,7 +200,7 @@ describe('E3: Rebase Merge trace', { timeout: 60000 }, () => {
 
     expect(result.operatingLevel).toBe(1);
 
-    // No merge commit → findMergeCommit returns null → no message-parse → no PR node
+    // No merge commit → no merge chain carries the commit → no message-parse → no PR node
     const prNode = result.nodes.find((n) => n.type === 'pull_request');
     expect(prNode).toBeUndefined();
   });

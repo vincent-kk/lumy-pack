@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
 import { gitExec } from '@/git/executor.js';
+import { findPatchIdMatch } from '@/core/patch-id/index.js';
 import type { CachedPRInfo, PRInfo, PlatformAdapter } from '@/types/index.js';
 
 import { lookupPR, resetPRCache } from '../pr-lookup.js';
@@ -24,11 +26,62 @@ vi.mock('@/cache/sharded-cache.js', () => ({
   cleanupLegacyCache: () => Promise.resolve(),
 }));
 
+vi.mock('@/core/patch-id/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/core/patch-id/index.js')>()),
+  findPatchIdMatch: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock('execa', () => ({
   execa: vi.fn().mockRejectedValue(new Error('no patch-id in test')),
 }));
 
 const mockGitExec = gitExec as ReturnType<typeof vi.fn>;
+const mockFindPatchIdMatch = findPatchIdMatch as ReturnType<typeof vi.fn>;
+
+const gitResult = (stdout: string, exitCode = 0) => ({
+  stdout,
+  stderr: '',
+  exitCode,
+});
+
+/** `git log -1 --format=%P%x1f%s%x1f%cn%x1f%ce` output. */
+function commitFacts(subject: string, committer = 'Dev', email = 'dev@example.com') {
+  return `${'p'.padEnd(40, '0')}\x1f${subject}\x1f${committer}\x1f${email}`;
+}
+
+/** One `git log --ancestry-path --format=%H%x1f%P%x1f%s` line. */
+function graphLine(sha: string, parents: string[], subject: string) {
+  return `${sha}\x1f${parents.join(' ')}\x1f${subject}\n`;
+}
+
+interface LocalGit {
+  facts?: string;
+  graph?: string;
+  /** `merge-base --is-ancestor <sha> refs/remotes/origin/HEAD` succeeds */
+  remoteHeadContains?: boolean;
+  /** `merge-base --is-ancestor <sha> HEAD` succeeds */
+  headContains?: boolean;
+  /** the ancestry-graph read rejects, as on a timeout */
+  graphFails?: boolean;
+}
+
+/** Answer the three git reads of the local rules by command, not by call order. */
+function mockLocalGit(fixture: LocalGit = {}) {
+  mockGitExec.mockImplementation(async (args: string[]) => {
+    if (args[0] === 'merge-base') {
+      const contains =
+        args[3] === 'HEAD' ? fixture.headContains : fixture.remoteHeadContains;
+      return gitResult('', contains ? 0 : 1);
+    }
+    if (args[0] === 'log' && args[1] === '-1') {
+      return gitResult(fixture.facts ?? commitFacts('chore: nothing'));
+    }
+    if (fixture.graphFails) {
+      throw new LineLoreError(LineLoreErrorCode.GIT_TIMEOUT, 'graph read timed out');
+    }
+    return gitResult(fixture.graph ?? '');
+  });
+}
 
 function createMockAdapter(prInfo: PRInfo | null): PlatformAdapter {
   return {
@@ -45,6 +98,7 @@ function createMockAdapter(prInfo: PRInfo | null): PlatformAdapter {
 describe('lookupPR', () => {
   beforeEach(() => {
     mockGitExec.mockReset();
+    mockFindPatchIdMatch.mockClear();
     mockStore.clear();
     resetPRCache();
   });
@@ -52,33 +106,26 @@ describe('lookupPR', () => {
   it('finds PR from merge commit message (Level 1)', async () => {
     const mergeSha = 'merge'.padEnd(40, '0');
     const commitSha = 'aaa'.padEnd(40, '0');
-
-    // Strategy 3: findMergeCommit (first-parent) — finds merge commit
-    mockGitExec.mockResolvedValueOnce({
-      stdout: `${mergeSha} ${'p1'.padEnd(40, '0')} ${'p2'.padEnd(40, '0')} Merge pull request #42 from feature/branch\n`,
-      stderr: '',
-      exitCode: 0,
+    mockLocalGit({
+      graph: graphLine(
+        mergeSha,
+        ['p1'.padEnd(40, '0'), commitSha],
+        'Merge pull request #42 from feature/branch',
+      ),
     });
-    // isAncestor(target, firstParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent) → is ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
 
     const result = await lookupPR(commitSha, null);
 
     expect(result).not.toBeNull();
     expect(result!.number).toBe(42);
+    expect(result!.resolvedVia).toBe('ancestry');
+    expect(result!.confidence).toBe('structural');
   });
 
   it('uses API adapter when available (Level 3)', async () => {
     const commitSha = 'bbb'.padEnd(40, '0');
 
-    // findMergeCommit returns nothing
-    mockGitExec.mockResolvedValueOnce({
-      stdout: '',
-      stderr: '',
-      exitCode: 0,
-    });
+    mockLocalGit();
 
     const prInfo: PRInfo = {
       number: 99,
@@ -101,30 +148,27 @@ describe('lookupPR', () => {
   it('returns null when no PR found at any level', async () => {
     const commitSha = 'ccc'.padEnd(40, '0');
 
-    // Strategy 3: findMergeCommit (first-parent) → empty
-    mockGitExec.mockResolvedValueOnce({
-      stdout: '',
-      stderr: '',
-      exitCode: 0,
-    });
-    // Strategy 3: findMergeCommit (fallback) → empty
-    mockGitExec.mockResolvedValueOnce({
-      stdout: '',
-      stderr: '',
-      exitCode: 0,
-    });
-
-    // Strategy 4: getCommitSubject — no PR pattern
-    mockGitExec.mockResolvedValueOnce({
-      stdout: 'chore: nothing here\n',
-      stderr: '',
-      exitCode: 0,
-    });
+    mockLocalGit({ facts: commitFacts('chore: nothing here') });
 
     const adapter = createMockAdapter(null);
 
     const result = await lookupPR(commitSha, adapter);
     expect(result).toBeNull();
+    expect(mockFindPatchIdMatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a failed ancestry-graph read as an unknown chain position', async () => {
+    const commitSha = 'fff'.padEnd(40, '0');
+    mockLocalGit({
+      facts: commitFacts('Merge pull request #5 from acme/x'),
+      remoteHeadContains: true,
+      graphFails: true,
+    });
+
+    const result = await lookupPR(commitSha, null);
+
+    expect(result?.number).toBe(5);
+    expect(result?.confidence).toBe('heuristic');
   });
 
   it('cacheOnly returns cached PRInfo when present', async () => {
@@ -200,11 +244,11 @@ describe('lookupPR', () => {
       expect(result!.number).toBe(77);
       // API was called with the blame commit SHA (direct lookup)
       expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
-      // findMergeCommit was NOT called (ancestry skipped)
+      // local rules did not run
       expect(mockGitExec).not.toHaveBeenCalled();
     });
 
-    it('Level 2: API direct returns no mergedAt → falls through to ancestry', async () => {
+    it('Level 2: API direct returns no mergedAt → falls through to local rules', async () => {
       const commitSha = 'api02'.padEnd(40, '0');
       const mergeSha = 'merge02'.padEnd(40, '0');
 
@@ -218,63 +262,39 @@ describe('lookupPR', () => {
         baseBranch: 'main',
       };
       const adapter = createMockAdapter(noMergedAtPR);
-
-      // Strategy 3: findMergeCommit ancestry result (first-parent) — finds merge commit
-      mockGitExec.mockResolvedValueOnce({
-        stdout: `${mergeSha} ${'p1'.padEnd(40, '0')} ${'p2'.padEnd(40, '0')} Merge pull request #55 from feature\n`,
-        stderr: '',
-        exitCode: 0,
-      });
-      // isAncestor(target, firstParent) → not ancestor
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
-      // isAncestor(target, secondParent) → is ancestor
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
+      mockLocalGit({
+        graph: graphLine(
+          mergeSha,
+          ['p1'.padEnd(40, '0'), commitSha],
+          'Merge pull request #55 from feature',
+        ),
       });
 
       const result = await lookupPR(commitSha, adapter);
 
       expect(result).not.toBeNull();
-      // API direct was tried first (called with commitSha)
-      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
-      // Then ancestry fallback was used
+      expect(result!.number).toBe(55);
+      // API direct was tried first (called with commitSha), then the chain merge
+      expect(adapter.getPRForCommit).toHaveBeenNthCalledWith(1, commitSha);
+      expect(adapter.getPRForCommit).toHaveBeenNthCalledWith(2, mergeSha);
       expect(mockGitExec).toHaveBeenCalled();
     });
 
-    it('Level 0/1: no adapter → goes directly to ancestry', async () => {
+    it('Level 0/1: no adapter → goes directly to local rules', async () => {
       const commitSha = 'api03'.padEnd(40, '0');
       const mergeSha = 'merge03'.padEnd(40, '0');
-
-      // Strategy 3: findMergeCommit (first-parent) — finds merge commit
-      mockGitExec.mockResolvedValueOnce({
-        stdout: `${mergeSha} ${'p1'.padEnd(40, '0')} ${'p2'.padEnd(40, '0')} Merge pull request #33 from feature\n`,
-        stderr: '',
-        exitCode: 0,
-      });
-      // isAncestor(target, firstParent) → not ancestor
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
-      // isAncestor(target, secondParent) → is ancestor
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
+      mockLocalGit({
+        graph: graphLine(
+          mergeSha,
+          ['p1'.padEnd(40, '0'), commitSha],
+          'Merge pull request #33 from feature',
+        ),
       });
 
       const result = await lookupPR(commitSha, null);
 
       expect(result).not.toBeNull();
       expect(result!.number).toBe(33);
-      // Ancestry was called directly (no API)
       expect(mockGitExec).toHaveBeenCalled();
     });
   });
@@ -326,105 +346,40 @@ describe('lookupPR', () => {
   });
 
   describe('skipPatchIdScan and recursion depth', () => {
-    it('skips Strategy 5 when skipPatchIdScan is true', async () => {
+    it('skips patch-id when skipPatchIdScan is true', async () => {
       const commitSha = 'skip01'.padEnd(40, '0');
+      mockLocalGit();
 
-      // Strategy 3: findMergeCommit first-parent returns nothing
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommit fallback returns nothing
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      // Strategy 4: getCommitSubject — no PR pattern
-      mockGitExec.mockResolvedValueOnce({
-        stdout: 'chore: nothing\n',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      const adapter = createMockAdapter(null);
-
-      const result = await lookupPR(commitSha, adapter, {
+      const result = await lookupPR(commitSha, createMockAdapter(null), {
         skipPatchIdScan: true,
       });
 
-      // Should return null without attempting patch-id scan
       expect(result).toBeNull();
-      // gitExec: findMergeCommit(2) + getCommitSubject(1) = 3
-      expect(mockGitExec).toHaveBeenCalledTimes(3);
+      expect(mockFindPatchIdMatch).not.toHaveBeenCalled();
+      // facts + remote HEAD check + ancestry graph + HEAD check (empty graph, base is HEAD)
+      expect(mockGitExec).toHaveBeenCalledTimes(4);
     });
 
     it('stops recursion at max depth 2', async () => {
       const commitSha = 'rec01'.padEnd(40, '0');
+      mockLocalGit();
 
-      // Strategy 3: findMergeCommit first-parent returns nothing
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommit fallback returns nothing
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
+      const result = await lookupPR(commitSha, createMockAdapter(null), {}, 2);
 
-      // Strategy 4: getCommitSubject — no PR pattern
-      mockGitExec.mockResolvedValueOnce({
-        stdout: 'chore: nothing\n',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      const adapter = createMockAdapter(null);
-
-      // Call with _recursionDepth = 2 (at max)
-      const result = await lookupPR(commitSha, adapter, {}, 2);
-
-      // Should return null — patch-id scan skipped due to depth limit
       expect(result).toBeNull();
+      expect(mockFindPatchIdMatch).not.toHaveBeenCalled();
     });
 
-    it('allows patch-id scan at depth < max when skipPatchIdScan is false', async () => {
+    it('allows patch-id at depth < max when skipPatchIdScan is false', async () => {
       const commitSha = 'rec02'.padEnd(40, '0');
+      mockLocalGit();
 
-      // Strategy 3: findMergeCommit first-parent returns nothing
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommit fallback returns nothing
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      // Strategy 4: getCommitSubject — no PR pattern
-      mockGitExec.mockResolvedValueOnce({
-        stdout: 'chore: nothing\n',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      const adapter = createMockAdapter(null);
-
-      // At depth 0, skipPatchIdScan false — patch-id should be attempted
-      // (will fail because execa is mocked to reject, but it should be attempted)
-      const result = await lookupPR(commitSha, adapter, {
+      const result = await lookupPR(commitSha, createMockAdapter(null), {
         skipPatchIdScan: false,
       });
 
       expect(result).toBeNull();
+      expect(mockFindPatchIdMatch).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -442,12 +397,7 @@ describe('lookupPR', () => {
         mergedAt: isoDate,
       };
 
-      // findMergeCommit returns nothing so we fall through to adapter
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
+      mockLocalGit();
 
       const adapter = createMockAdapter(prInfo);
       await lookupPR(commitSha, adapter);
@@ -515,28 +465,15 @@ describe('lookupPR', () => {
     });
   });
 
-  describe('squash merge pre-check (Strategy 3a)', () => {
-    it('Level 0/1: extracts PR from blame commit message with (#N) pattern', async () => {
+  describe('local rules (L3g)', () => {
+    it('Level 0/1: accepts a (#N) subject committed by GitHub as exact and reads no ancestry', async () => {
       const commitSha = 'sqsh01'.padEnd(40, '0');
-
-      // Strategy 3: findMergeCommit first-parent returns nothing (empty)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommit fallback returns nothing (empty)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      // Strategy 4: getCommitSubject returns squash merge message with PR number
-      mockGitExec.mockResolvedValueOnce({
-        stdout: 'feat: add new feature (#55)\n',
-        stderr: '',
-        exitCode: 0,
+      mockLocalGit({
+        facts: commitFacts(
+          'feat: add new feature (#55)',
+          'GitHub',
+          'noreply@github.com',
+        ),
       });
 
       const result = await lookupPR(commitSha, null);
@@ -546,11 +483,26 @@ describe('lookupPR', () => {
       expect(result!.title).toBe('feat: add new feature (#55)');
       expect(result!.url).toBe('');
       expect(result!.mergeCommit).toBe(commitSha);
-      // findMergeCommit called first (empty x2), then getCommitSubject
+      expect(result!.confidence).toBe('exact');
+      expect(mockGitExec).toHaveBeenCalledTimes(1);
+    });
+
+    it('Level 0/1: a (#N) subject committed by a person is only an unconfirmed heuristic', async () => {
+      const commitSha = 'sqsh03'.padEnd(40, '0');
+      mockLocalGit({
+        facts: commitFacts('docs: update guide (#123)'),
+        remoteHeadContains: true,
+      });
+
+      const result = await lookupPR(commitSha, null);
+
+      expect(result!.number).toBe(123);
+      expect(result!.confidence).toBe('heuristic');
+      // facts + remote HEAD check + ancestry graph; the remote HEAD already proves the position
       expect(mockGitExec).toHaveBeenCalledTimes(3);
     });
 
-    it('Level 2: API direct resolves squash merge before pre-check runs', async () => {
+    it('Level 2: API direct resolves squash merge before local rules run', async () => {
       const commitSha = 'sqsh02'.padEnd(40, '0');
 
       const apiPR: PRInfo = {
@@ -564,168 +516,230 @@ describe('lookupPR', () => {
       };
       const adapter = createMockAdapter(apiPR);
 
-      // Strategy 2 returns mergedAt → exits before Strategy 3a (pre-check)
       const result = await lookupPR(commitSha, adapter);
 
       expect(result).not.toBeNull();
       expect(result!.number).toBe(55);
-      // Strategy 2 returned, so gitExec not called (no getCommitSubject needed)
+      expect(result!.confidence).toBe('exact');
       expect(mockGitExec).not.toHaveBeenCalled();
     });
 
-    it('Level 2: adapter returns null, pre-check extracts PR without duplicate API call', async () => {
+    it('Level 2: adapter returns null, the commit subject answers without a second API call for the commit', async () => {
       const commitSha = 'sqsh04'.padEnd(40, '0');
-
-      // Adapter exists but returns null for this SHA
       const adapter = createMockAdapter(null);
-
-      // Strategy 3: findMergeCommit first-parent returns nothing (empty)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommit fallback returns nothing (empty)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-
-      // Strategy 4: getCommitSubject returns squash merge message with PR number
-      mockGitExec.mockResolvedValueOnce({
-        stdout: 'feat: add new feature (#42)\n',
-        stderr: '',
-        exitCode: 0,
+      mockLocalGit({
+        facts: commitFacts(
+          'feat: add new feature (#42)',
+          'GitHub',
+          'noreply@github.com',
+        ),
       });
 
       const result = await lookupPR(commitSha, adapter);
 
       expect(result).not.toBeNull();
       expect(result!.number).toBe(42);
-      expect(result!.title).toBe('feat: add new feature (#42)');
-      expect(result!.url).toBe('');
       expect(result!.mergeCommit).toBe(commitSha);
-      // getPRForCommit called exactly once (Strategy 2 only), not duplicated in Strategy 4
       expect(adapter.getPRForCommit).toHaveBeenCalledTimes(1);
       expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
     });
 
-    it('deep mode falls through to Strategy 4 when mergeBasedPR has no mergedAt', async () => {
+    it('deep mode tries patch-id before returning an unconfirmed chain answer', async () => {
       const commitSha = 'a'.repeat(40);
-      const mergeSha = 'b'.repeat(40);
-      const parent1 = 'c'.repeat(40);
-      const parent2 = 'd'.repeat(40);
-
-      // Strategy 3: findMergeCommits — first-parent finds merge with PR#99
-      mockGitExec.mockResolvedValueOnce({
-        stdout: `${mergeSha} ${parent1} ${parent2} Merge pull request #99 from feature\n`,
-        stderr: '',
-        exitCode: 0,
-      });
-      // isAncestor(target, firstParent) → not ancestor
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
-      // isAncestor(target, secondParent) → is ancestor
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommits — full ancestry path
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 4: getCommitSubject (deep mode falls through because no mergedAt)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: 'feat: some feature\n',
-        stderr: '',
-        exitCode: 0,
+      mockLocalGit({
+        graph: graphLine(
+          'b'.repeat(40),
+          ['c'.repeat(40), commitSha],
+          'Merge pull request #99 from feature',
+        ),
       });
 
-      // No adapter → mergeBasedPR will lack mergedAt → deep mode should fall through
       const result = await lookupPR(commitSha, null, { deep: true });
 
-      // Should still resolve to PR#99 from ancestry (returned after Strategy 4 finds nothing better)
-      expect(result).not.toBeNull();
       expect(result!.number).toBe(99);
-      // Verify Strategy 4 was reached (getCommitSubject called)
-      expect(mockGitExec).toHaveBeenCalledTimes(5);
+      expect(result!.confidence).toBe('structural');
+      expect(mockFindPatchIdMatch).toHaveBeenCalledTimes(1);
     });
 
-    it('ancestry finds merge commit directly without needing commit message', async () => {
+    it('a merge chain answer skips patch-id when not deep', async () => {
+      const commitSha = 'a'.repeat(40);
+      mockLocalGit({
+        graph: graphLine(
+          'b'.repeat(40),
+          ['c'.repeat(40), commitSha],
+          'Merge pull request #64 from feature',
+        ),
+      });
+
+      const result = await lookupPR(commitSha, null);
+
+      expect(result!.number).toBe(64);
+      expect(mockFindPatchIdMatch).not.toHaveBeenCalled();
+      // facts + remote HEAD check + ancestry graph
+      expect(mockGitExec).toHaveBeenCalledTimes(3);
+    });
+
+    it('walks from the innermost merge outward when the inner merge carries no number', async () => {
+      const commitSha = 'a'.repeat(40);
+      const outer = 'b'.repeat(40);
+      const inner = 'c'.repeat(40);
+      const base = 'd'.repeat(40);
+      mockLocalGit({
+        graph:
+          graphLine(outer, [base, inner], 'Merge pull request #64 from feature') +
+          graphLine(inner, [base, commitSha], 'Merge dev into main'),
+      });
+
+      const result = await lookupPR(commitSha, null);
+
+      expect(result!.number).toBe(64);
+      expect(result!.confidence).toBe('heuristic');
+    });
+
+    it('confirms a chain merge through the adapter and reports exact', async () => {
       const commitSha = 'a'.repeat(40);
       const mergeSha = 'b'.repeat(40);
-      const parent1 = 'c'.repeat(40);
-      const parent2 = 'd'.repeat(40);
-
-      // Strategy 3: findMergeCommits — first-parent path finds a merge commit
-      mockGitExec.mockResolvedValueOnce({
-        stdout: `${mergeSha} ${parent1} ${parent2} Merge pull request #64 from feature\n`,
-        stderr: '',
-        exitCode: 0,
-      });
-      // isAncestor(target, firstParent) → not ancestor (exit code 1)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
-      // isAncestor(target, secondParent) → is ancestor (exit code 0)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      });
-      // Strategy 3: findMergeCommits — full ancestry path (also searched)
-      mockGitExec.mockResolvedValueOnce({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
+      const confirmed: PRInfo = {
+        number: 64,
+        title: 'Feature',
+        author: 'dev',
+        url: 'https://github.com/org/repo/pull/64',
+        mergeCommit: mergeSha,
+        baseBranch: 'main',
+        mergedAt: new Date().toISOString(),
+      };
+      const adapter = createMockAdapter(null);
+      (adapter.getPRForCommit as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(confirmed);
+      mockLocalGit({
+        graph: graphLine(
+          mergeSha,
+          ['c'.repeat(40), commitSha],
+          'Merge pull request #64 from feature',
+        ),
       });
 
-      const result = await lookupPR(commitSha, null);
+      const result = await lookupPR(commitSha, adapter);
 
-      expect(result).not.toBeNull();
       expect(result!.number).toBe(64);
-      // findMergeCommits: first-parent(1) + isAncestor(2) + full-ancestry(1) = 4
-      expect(mockGitExec).toHaveBeenCalledTimes(4);
+      expect(result!.confidence).toBe('exact');
+      expect(result!.resolvedVia).toBe('ancestry');
     });
 
-    it('tries later ancestry candidates when the first merge candidate has no PR', async () => {
+    it('asks the adapter about at most ten chain merges per lookup', async () => {
       const commitSha = 'a'.repeat(40);
-      const mergeWithoutPr = 'b'.repeat(40);
-      const mergeWithPr = 'c'.repeat(40);
-      const parent1 = 'd'.repeat(40);
-      const parent2 = 'e'.repeat(40);
+      const shaOf = (i: number) => String(i).padStart(2, '0').padEnd(40, 'e');
+      const base = 'd'.repeat(40);
+      // Chain of 12 numberless merges: shaOf(0) outermost … shaOf(11) innermost.
+      let graph = '';
+      for (let i = 0; i < 12; i++) {
+        const inner = i === 11 ? commitSha : shaOf(i + 1);
+        graph += graphLine(shaOf(i), [base, inner], 'Merge dev into main');
+      }
+      const adapter = createMockAdapter(null);
+      mockLocalGit({ graph });
 
-      mockGitExec.mockResolvedValueOnce({
-        stdout: `${mergeWithoutPr} ${parent1} ${parent2} Merge dev into main\n`,
-        stderr: '',
-        exitCode: 0,
+      const result = await lookupPR(commitSha, adapter);
+
+      expect(result).toBeNull();
+      // one direct call for the commit + ten chain calls
+      expect(adapter.getPRForCommit).toHaveBeenCalledTimes(11);
+    });
+
+    it('refuses an inner merge from another owner, compares owners case-insensitively, and skips the check for _local', async () => {
+      const commitSha = 'a'.repeat(40);
+      const outer = 'b'.repeat(40);
+      const inner = 'c'.repeat(40);
+      const base = 'd'.repeat(40);
+      mockLocalGit({
+        graph:
+          graphLine(outer, [base, inner], "Merge branch 'main' of origin") +
+          graphLine(
+            inner,
+            [base, commitSha],
+            'Merge pull request #7 from Contrib/feature',
+          ),
       });
-      mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-      mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
 
-      mockGitExec.mockResolvedValueOnce({
-        stdout: `${mergeWithoutPr} ${parent1} ${parent2} Merge dev into main\n${mergeWithPr} ${parent1} ${parent2} Merge pull request #64 from feature\n`,
-        stderr: '',
-        exitCode: 0,
+      const foreign = await lookupPR(commitSha, null, {
+        repoId: { host: 'github.com', owner: 'acme', repo: 'app' },
       });
-      mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-      mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-      mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-      mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+      mockStore.clear();
+      const sameOwnerOtherCase = await lookupPR(commitSha, null, {
+        repoId: { host: 'github.com', owner: 'CONTRIB', repo: 'app' },
+      });
+      mockStore.clear();
+      const unknownOwner = await lookupPR(commitSha, null, {
+        repoId: { host: '_local', owner: '_', repo: 'x' },
+      });
 
-      const result = await lookupPR(commitSha, null);
+      expect(foreign!.number).toBe(7);
+      expect(foreign!.confidence).toBe('heuristic');
+      expect(sameOwnerOtherCase!.number).toBe(7);
+      expect(sameOwnerOtherCase!.confidence).toBe('structural');
+      expect(unknownOwner!.confidence).toBe('structural');
+    });
 
-      expect(result).not.toBeNull();
-      expect(result!.number).toBe(64);
+    it('reads the base from the configured remote', async () => {
+      const commitSha = 'a'.repeat(40);
+      mockLocalGit();
+
+      await lookupPR(commitSha, null, {
+        remote: 'upstream',
+        skipPatchIdScan: true,
+      });
+
+      expect(mockGitExec).toHaveBeenCalledWith(
+        ['merge-base', '--is-ancestor', commitSha, 'refs/remotes/upstream/HEAD'],
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('cached confidence', () => {
+    it('fills confidence for legacy cache entries from resolvedVia', async () => {
+      mockStore.set('legacy-api', {
+        number: 1,
+        title: '',
+        author: '',
+        url: 'u',
+        mergeCommit: '',
+        baseBranch: '',
+        resolvedVia: 'api',
+      });
+      mockStore.set('legacy-msg', {
+        number: 2,
+        title: '',
+        author: '',
+        url: '',
+        mergeCommit: '',
+        baseBranch: '',
+        resolvedVia: 'message',
+      });
+
+      const api = await lookupPR('legacy-api', null, { cacheOnly: true });
+      const msg = await lookupPR('legacy-msg', null, { cacheOnly: true });
+
+      expect(api!.confidence).toBe('exact');
+      expect(msg!.confidence).toBe('heuristic');
+    });
+
+    it('keeps a stored confidence', async () => {
+      mockStore.set('stored', {
+        number: 3,
+        title: '',
+        author: '',
+        url: '',
+        mergeCommit: '',
+        baseBranch: '',
+        resolvedVia: 'ancestry',
+        confidence: 'structural',
+      });
+
+      const result = await lookupPR('stored', null, { cacheOnly: true });
+
+      expect(result!.confidence).toBe('structural');
     });
   });
 });

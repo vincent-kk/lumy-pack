@@ -150,7 +150,7 @@ describe('E1: Merge Commit trace', { timeout: 30000 }, () => {
     expect(prNode).toBeDefined();
     expect(prNode!.prNumber).toBe(42);
     expect(prNode!.trackingMethod).toBe('ancestry-path');
-    expect(prNode!.confidence).toBe('exact');
+    expect(prNode!.confidence).toBe('structural');
   });
 
   it('finds PR via API with full details (Level 2)', async () => {

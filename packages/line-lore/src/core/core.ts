@@ -25,7 +25,7 @@ import type {
   TraceMode,
   TraceOptions,
 } from '../types/index.js';
-import type { Confidence, TrackingMethod } from '../types/index.js';
+import type { TrackingMethod } from '../types/index.js';
 import { parseLineRange } from '../utils/line-range.js';
 
 import { traceByAst } from './ast-diff/index.js';
@@ -64,17 +64,6 @@ function resolvedViaToTrackingMethod(resolvedVia: ResolvedVia): TrackingMethod {
       return 'message-parse';
     case 'patch-id':
       return 'patch-id';
-  }
-}
-
-function resolvedViaToConfidence(resolvedVia: ResolvedVia): Confidence {
-  switch (resolvedVia) {
-    case 'api':
-    case 'ancestry':
-      return 'exact';
-    case 'message':
-    case 'patch-id':
-      return 'heuristic';
   }
 }
 
@@ -271,6 +260,7 @@ async function processEntry(
     repoId,
     skipPatchIdScan,
     platform: adapter?.platform,
+    remote: options.remote ?? 'origin',
   };
 
   if (targetSha) {
@@ -280,7 +270,7 @@ async function processEntry(
         type: 'pull_request',
         sha: prInfo.mergeCommit,
         trackingMethod: resolvedViaToTrackingMethod(prInfo.resolvedVia),
-        confidence: resolvedViaToConfidence(prInfo.resolvedVia),
+        confidence: prInfo.confidence,
         prNumber: prInfo.number,
         prUrl:
           prInfo.url ||

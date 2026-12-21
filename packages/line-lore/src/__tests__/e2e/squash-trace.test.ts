@@ -232,7 +232,7 @@ describe('E2: Squash Merge trace', { timeout: 60000 }, () => {
 
   it('without adapter: squash commit message pre-check extracts PR from (#N) pattern', async () => {
     // Squash commit subject has "(#55)" pattern. Strategy 3a (pre-check) extracts PR
-    // from the blame commit's own message before findMergeCommit runs.
+    // from the blame commit's own message before the ancestry graph is read.
     repo.commit(
       { 'src/auth.ts': 'export function a(): void {}\n' },
       'chore: initial',

@@ -42,6 +42,34 @@ describe('gitExec', () => {
     });
   });
 
+  it('throws GIT_TIMEOUT when the command timed out without an exit code', async () => {
+    mockExeca.mockResolvedValueOnce({
+      stdout: 'partial',
+      stderr: '',
+      exitCode: undefined,
+      failed: true,
+      timedOut: true,
+    });
+
+    await expect(gitExec(['log'], { timeout: 10 })).rejects.toMatchObject({
+      code: LineLoreErrorCode.GIT_TIMEOUT,
+    });
+  });
+
+  it('throws when the command ended without an exit code (output too large)', async () => {
+    mockExeca.mockResolvedValueOnce({
+      stdout: 'cut off',
+      stderr: '',
+      exitCode: undefined,
+      failed: true,
+      isMaxBuffer: true,
+    });
+
+    await expect(gitExec(['log'])).rejects.toMatchObject({
+      code: LineLoreErrorCode.GIT_COMMAND_FAILED,
+    });
+  });
+
   it('throws NOT_GIT_REPO on exit code 128 with "not a git repository"', async () => {
     mockExeca.mockResolvedValueOnce({
       stdout: '',
@@ -210,6 +238,36 @@ describe('gitPipe', () => {
     mockExeca.mockReturnValueOnce({ pipe: mockPipe });
     return mockPipe;
   }
+
+  it('throws GIT_TIMEOUT when the pipe timed out without an exit code', async () => {
+    const mockPipe = vi.fn().mockResolvedValueOnce({
+      stdout: 'partial',
+      stderr: '',
+      exitCode: undefined,
+      failed: true,
+      timedOut: true,
+    });
+    mockExeca.mockReturnValueOnce({ pipe: mockPipe });
+
+    await expect(
+      gitPipe(['log', '-p'], ['patch-id'], { timeout: 10 }),
+    ).rejects.toMatchObject({ code: LineLoreErrorCode.GIT_TIMEOUT });
+  });
+
+  it('throws when the pipe ended without an exit code (output too large)', async () => {
+    const mockPipe = vi.fn().mockResolvedValueOnce({
+      stdout: 'cut off',
+      stderr: '',
+      exitCode: undefined,
+      failed: true,
+      isMaxBuffer: true,
+    });
+    mockExeca.mockReturnValueOnce({ pipe: mockPipe });
+
+    await expect(gitPipe(['log', '-p'], ['patch-id'])).rejects.toMatchObject({
+      code: LineLoreErrorCode.GIT_COMMAND_FAILED,
+    });
+  });
 
   it('returns stdout/stderr/exitCode on success', async () => {
     mockPipeResult({

@@ -1,253 +1,144 @@
-import { filter, isTruthy } from '@winglet/common-utils';
-
 import { gitExec } from '../../git/executor.js';
 import type { GitExecOptions } from '../../types/index.js';
 
-export interface AncestryResult {
-  mergeCommitSha: string;
-  parentShas: string[];
-  subject: string;
-}
+import type { AncestryGraph } from './merge-chain.js';
 
 export const DEFAULT_ANCESTRY_TIMEOUT = 30_000;
-const MAX_CANDIDATES = 10;
+const FIELD_SEPARATOR = '\x1f';
 
-/**
- * @deprecated Use {@link findMergeCommits} (plural) instead.
- * Returns only the first verified merge commit. The plural version returns
- * multiple candidates from both first-parent and full ancestry paths.
- */
-export async function findMergeCommit(
-  commitSha: string,
-  options?: GitExecOptions & { ref?: string },
-): Promise<AncestryResult | null> {
-  const ref = options?.ref ?? 'HEAD';
-  const budget = options?.timeout ?? DEFAULT_ANCESTRY_TIMEOUT;
-  const startTime = Date.now();
+/** What `git log -1` reports about one commit. */
+export interface CommitFacts {
+  parents: string[];
+  subject: string;
+  committerName: string;
+  committerEmail: string;
+}
 
-  // Try first-parent first — avoids base-update merges (main→feature direction)
-  const firstParentResults = await findMergeCommitsWithArgs(
-    commitSha,
-    ref,
-    ['--first-parent'],
-    { ...options, timeout: budget },
-  );
-  if (firstParentResults.length > 0) return firstParentResults[0];
-
-  // Calculate remaining budget for fallback
-  const elapsed = Date.now() - startTime;
-  const remaining = budget - elapsed;
-  if (remaining <= 0) return null;
-
-  // Fallback: full ancestry-path without first-parent restriction
-  const fallbackResults = await findMergeCommitsWithArgs(commitSha, ref, [], {
-    ...options,
-    timeout: remaining,
-  });
-  return fallbackResults[0] ?? null;
+/** The ref a commit is judged against, and whether that ref is already known to contain it. */
+export interface BaseRef {
+  ref: string;
+  /** True only for the remote HEAD, chosen because the commit is its ancestor. */
+  containsCommit: boolean;
 }
 
 /**
- * Verify that a merge commit actually introduced the target commit
- * through its branch side (non-first parent), not from the mainline.
+ * Read parents, subject and committer of one commit with a single git process.
  *
- * Dual condition:
- * 1. Target IS an ancestor of at least one non-first parent (branch side)
- * 2. Target is NOT an ancestor of the first parent (mainline side)
- *
- * Returns false on git command failure (fail-skip policy).
+ * @param sha - commit to read
+ * @param options - git working directory and timeout
+ * @returns the facts, or null when git fails or prints nothing
  */
-export async function verifyMergeIntroducesCommit(
-  targetSha: string,
-  mergeResult: AncestryResult,
-  options?: GitExecOptions,
-): Promise<boolean> {
-  if (mergeResult.parentShas.length < 2) return true;
-
-  const firstParent = mergeResult.parentShas[0];
-  const branchParents = mergeResult.parentShas.slice(1);
-
-  // Check if target is ancestor of first parent (mainline)
-  // If yes, the merge did NOT introduce the target — it was already on mainline
-  const onMainline = await isAncestor(targetSha, firstParent, options);
-  if (onMainline === null) return false; // fail-skip: git failure → skip candidate
-  if (onMainline) return false;
-
-  // Check if target is ancestor of any non-first parent (branch side)
-  for (const branchParent of branchParents) {
-    const onBranch = await isAncestor(targetSha, branchParent, options);
-    if (onBranch === null) return false; // fail-skip: git failure → skip candidate
-    if (onBranch) return true;
-  }
-
-  return false;
-}
-
-/** Returns true/false for ancestry check, null on git failure. */
-async function isAncestor(
-  commitA: string,
-  commitB: string,
-  options?: GitExecOptions,
-): Promise<boolean | null> {
-  try {
-    const result = await gitExec(
-      ['merge-base', '--is-ancestor', commitA, commitB],
-      {
-        cwd: options?.cwd,
-        timeout: options?.timeout ?? 5_000,
-        allowExitCodes: [1],
-      },
-    );
-    // exit code 0 = is ancestor, exit code 1 = not ancestor
-    return result.exitCode === 0;
-  } catch {
-    return null; // git failure — fail-skip
-  }
-}
-
-async function findMergeCommitsWithArgs(
-  commitSha: string,
-  ref: string,
-  extraArgs: string[],
-  options?: GitExecOptions,
-): Promise<AncestryResult[]> {
-  try {
-    const result = await gitExec(
-      [
-        'log',
-        '--merges',
-        '--ancestry-path',
-        ...extraArgs,
-        `${commitSha}..${ref}`,
-        '--topo-order',
-        '--reverse',
-        '--format=%H %P %s',
-      ],
-      { cwd: options?.cwd, timeout: options?.timeout },
-    );
-
-    const lines = filter(result.stdout.trim().split('\n'), isTruthy);
-    if (lines.length === 0) return [];
-
-    const verifiedCandidates: AncestryResult[] = [];
-    const candidateCount = Math.min(lines.length, MAX_CANDIDATES);
-    let attemptedCount = 0;
-    for (let i = 0; i < candidateCount; i++) {
-      const candidate = parseMergeLogLine(lines[i]);
-      if (!candidate) continue;
-      attemptedCount++;
-
-      const verified = await verifyMergeIntroducesCommit(
-        commitSha,
-        candidate,
-        options,
-      );
-      if (verified) verifiedCandidates.push(candidate);
-    }
-
-    if (attemptedCount > 0 && verifiedCandidates.length === 0 && options?.warnings) {
-      options.warnings.push(
-        `ancestry: all ${attemptedCount} merge candidate(s) failed verification for ${commitSha.slice(0, 8)}`,
-      );
-    }
-
-    return verifiedCandidates;
-  } catch {
-    return [];
-  }
-}
-
-function parseMergeLogLine(line: string): AncestryResult | null {
-  const parts = line.split(' ');
-  if (parts.length < 3) return null;
-
-  const mergeCommitSha = parts[0];
-  const parentShas: string[] = [];
-  let subjectStart = 1;
-
-  for (let i = 1; i < parts.length; i++) {
-    if (/^[0-9a-f]{40}$/.test(parts[i])) {
-      parentShas.push(parts[i]);
-      subjectStart = i + 1;
-    } else {
-      break;
-    }
-  }
-
-  const subject = parts.slice(subjectStart).join(' ');
-  return { mergeCommitSha, parentShas, subject };
-}
-
-/**
- * Multi-candidate merge commit search.
- * Returns up to MAX_CANDIDATES verified merge commits from both first-parent
- * and full ancestry paths, deduplicated by mergeCommitSha and ordered with
- * first-parent results first.
- *
- * Unlike `findMergeCommit` (singular) which returns only the first verified candidate,
- * this function enables callers to iterate through multiple candidates when the
- * first one doesn't yield a PR (e.g., bulk merge with non-standard message).
- */
-export async function findMergeCommits(
-  commitSha: string,
-  options?: GitExecOptions & { ref?: string },
-): Promise<AncestryResult[]> {
-  const ref = options?.ref ?? 'HEAD';
-  const budget = options?.timeout ?? DEFAULT_ANCESTRY_TIMEOUT;
-  const startTime = Date.now();
-
-  const results: AncestryResult[] = [];
-  const seen = new Set<string>();
-
-  const pushUnique = (candidates: AncestryResult[]) => {
-    for (const candidate of candidates) {
-      if (seen.has(candidate.mergeCommitSha)) continue;
-      seen.add(candidate.mergeCommitSha);
-      results.push(candidate);
-      if (results.length >= MAX_CANDIDATES) break;
-    }
-  };
-
-  // Phase 1: first-parent merge commits (main-line merges)
-  const firstParent = await findMergeCommitsWithArgs(
-    commitSha,
-    ref,
-    ['--first-parent'],
-    { ...options, timeout: budget },
-  );
-  pushUnique(firstParent);
-
-  // Phase 2: full ancestry merge commits (may find feature→dev merges)
-  const elapsed = Date.now() - startTime;
-  const remaining = budget - elapsed;
-  if (remaining > 0 && results.length < MAX_CANDIDATES) {
-    const full = await findMergeCommitsWithArgs(commitSha, ref, [], {
-      ...options,
-      timeout: remaining,
-    });
-    pushUnique(full);
-  }
-
-  return results;
-}
-
-/** Retrieve the subject line of a single commit. Returns null on git failure. */
-export async function getCommitSubject(
+export async function readCommitFacts(
   sha: string,
   options?: GitExecOptions,
-): Promise<string | null> {
+): Promise<CommitFacts | null> {
   try {
-    const result = await gitExec(['log', '-1', '--format=%s', sha], {
-      cwd: options?.cwd,
-      timeout: options?.timeout ?? 5_000,
-    });
-    const subject = result.stdout.trim();
-    return subject || null;
+    const result = await gitExec(
+      ['log', '-1', '--format=%P%x1f%s%x1f%cn%x1f%ce', sha],
+      { cwd: options?.cwd, timeout: options?.timeout ?? 5_000 },
+    );
+    if (!result.stdout) return null;
+    const [parents = '', subject = '', name = '', email = ''] =
+      result.stdout.split(FIELD_SEPARATOR);
+    return {
+      parents: parents ? parents.split(' ') : [],
+      subject,
+      committerName: name,
+      committerEmail: email,
+    };
   } catch {
     return null;
   }
 }
 
+/**
+ * Ask git whether `sha` is an ancestor of, or equal to, `ref`.
+ *
+ * @param sha - candidate ancestor
+ * @param ref - ref to test against; may not exist
+ * @param options - git working directory and timeout
+ * @returns true on exit code 0; false on exit code 1, 128 (missing ref) or any git failure
+ */
+export async function isAncestorOrEqual(
+  sha: string,
+  ref: string,
+  options?: GitExecOptions,
+): Promise<boolean> {
+  try {
+    const result = await gitExec(['merge-base', '--is-ancestor', sha, ref], {
+      cwd: options?.cwd,
+      timeout: options?.timeout ?? 5_000,
+      allowExitCodes: [1, 128],
+    });
+    return result.exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Choose the ref to trace `sha` against: `refs/remotes/<remote>/HEAD` when `sha` is its
+ * ancestor, otherwise `HEAD`.
+ *
+ * @param sha - commit being traced
+ * @param remote - remote name whose HEAD is preferred
+ * @param options - git working directory and timeout
+ * @returns the ref; never throws
+ */
+export async function chooseBaseRef(
+  sha: string,
+  remote: string,
+  options?: GitExecOptions,
+): Promise<BaseRef> {
+  const remoteHead = `refs/remotes/${remote}/HEAD`;
+  return (await isAncestorOrEqual(sha, remoteHead, options))
+    ? { ref: remoteHead, containsCommit: true }
+    : { ref: 'HEAD', containsCommit: false };
+}
+
+/**
+ * Read `git log --ancestry-path <sha>..<ref>` into an in-memory graph with one git process.
+ *
+ * @param sha - commit being traced
+ * @param ref - ref the commit is traced against
+ * @param options - git working directory; `timeout` defaults to {@link DEFAULT_ANCESTRY_TIMEOUT}
+ * @returns the graph, empty when `sha` is not an ancestor of `ref`; null when git fails or
+ *   times out, so a partial or missing read is never taken for real history
+ */
+export async function readAncestryGraph(
+  sha: string,
+  ref: string,
+  options?: GitExecOptions,
+): Promise<AncestryGraph | null> {
+  const graph: AncestryGraph = new Map();
+  try {
+    const result = await gitExec(
+      [
+        'log',
+        '--ancestry-path',
+        '--format=%H%x1f%P%x1f%s',
+        `${sha}..${ref}`,
+      ],
+      { cwd: options?.cwd, timeout: options?.timeout ?? DEFAULT_ANCESTRY_TIMEOUT },
+    );
+    for (const line of result.stdout.split('\n')) {
+      if (!line) continue;
+      const [id, parents = '', subject = ''] = line.split(FIELD_SEPARATOR);
+      graph.set(id, { parents: parents ? parents.split(' ') : [], subject });
+    }
+  } catch {
+    return null;
+  }
+  return graph;
+}
+
+/**
+ * Extract a PR number from a commit subject.
+ *
+ * @param subject - commit subject
+ * @param platform - restricts the GitLab pattern to GitLab platforms when given
+ * @returns the PR number, or null when no known pattern matches
+ */
 export function extractPRFromMergeMessage(
   subject: string,
   platform?: string,

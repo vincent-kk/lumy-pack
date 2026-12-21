@@ -158,7 +158,7 @@ describe(
       expect(prNode).toBeDefined();
       expect(prNode!.prNumber).toBe(55);
       expect(prNode!.trackingMethod).toBe('ancestry-path');
-      expect(prNode!.confidence).toBe('exact');
+      expect(prNode!.confidence).toBe('structural');
       expect(prNode!.prUrl).toBe('https://github.com/test/repo/pull/55');
     });
 
