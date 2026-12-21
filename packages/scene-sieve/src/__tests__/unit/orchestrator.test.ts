@@ -15,12 +15,13 @@ const mockSetDebugMode = vi.fn();
 const mockShouldSegment = vi.fn();
 const mockRunSegmentedPipeline = vi.fn();
 const mockRenderContactSheet = vi.fn();
+const mockSharpMetadata = vi.fn(async () => ({ width: 101, height: 67 }));
 
 vi.mock('../../core/utils/sheet/render-contact-sheet.js', () => ({ renderContactSheet: mockRenderContactSheet }));
 
 vi.mock('sharp', () => ({
   default: vi.fn(() => ({
-    metadata: async () => ({ width: 101, height: 67 }),
+    metadata: mockSharpMetadata,
   })),
 }));
 
@@ -395,6 +396,24 @@ describe('runPipeline abort', () => {
 
     expect(rejection).toBe(controller.signal.reason);
     expect(mockRenderContactSheet).toHaveBeenCalledTimes(1);
+    expect(mockFinalizeOutput).not.toHaveBeenCalled();
+  });
+
+  it('does not render the contact sheet when aborted while output dimensions are read', async () => {
+    const sheet = { columns: 4, tileWidth: 320, maxTiles: 40, label: true };
+    mockResolveOptions.mockReturnValue({ ...defaultResolvedOptions, sheet });
+    const controller = new AbortController();
+    mockSharpMetadata.mockImplementationOnce(async () => {
+      controller.abort();
+      return { width: 101, height: 67 };
+    });
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    const rejection = await runPipeline({ mode: 'file', inputPath: '/input.mp4', sheet: true, signal: controller.signal })
+      .catch((error: unknown) => error);
+
+    expect(rejection).toBe(controller.signal.reason);
+    expect(mockRenderContactSheet).not.toHaveBeenCalled();
     expect(mockFinalizeOutput).not.toHaveBeenCalled();
   });
 });
