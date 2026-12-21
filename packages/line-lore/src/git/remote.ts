@@ -2,33 +2,53 @@ import { LineLoreError, LineLoreErrorCode } from '../errors.js';
 import type { RemoteInfo } from '../types/index.js';
 
 import { gitExec } from './executor.js';
+import { redactRemoteUrl } from './remote/redact-remote-url.js';
+import { splitRemotePath } from './remote/split-remote-path.js';
+import { splitRemoteUrl } from './remote/split-remote-url.js';
 
-const SSH_PATTERN = /^(?:ssh:\/\/)?git@([^:/]+)[:/]([^/]+)\/(.+?)(?:\.git)?$/;
-const HTTPS_PATTERN = /^https?:\/\/([^/]+)\/([^/]+)\/(.+?)(?:\.git)?$/;
-
+/**
+ * Parses a git remote URL into host, owner, repo and platform.
+ *
+ * @param url - Remote URL in URL form (`ssh`, `git`, `http`, `https`,
+ *   `git+ssh`, `ssh+git`) or scp form (`[user@]host:path`).
+ * @returns Remote info with user info and port dropped and the host lowercased.
+ * @throws LineLoreError `INVALID_REMOTE_URL` for query/fragment URLs, local
+ *   paths, `file://`, or fewer than two path segments. The message and context
+ *   contain only a redacted URL.
+ */
 export function parseRemoteUrl(url: string): RemoteInfo {
-  let match = SSH_PATTERN.exec(url);
-  if (match) {
-    const [, host, owner, repo] = match;
-    return { host, owner, repo, platform: detectPlatform(host) };
+  const parts = splitRemoteUrl(url);
+  const target = parts && splitRemotePath(parts.path);
+  if (!parts || !target) {
+    const safeUrl = redactRemoteUrl(url);
+    throw new LineLoreError(
+      LineLoreErrorCode.INVALID_REMOTE_URL,
+      `Cannot parse remote URL: ${safeUrl}`,
+      { url: safeUrl },
+    );
   }
-
-  match = HTTPS_PATTERN.exec(url);
-  if (match) {
-    const [, host, owner, repo] = match;
-    return { host, owner, repo, platform: detectPlatform(host) };
-  }
-
-  throw new LineLoreError(
-    LineLoreErrorCode.INVALID_REMOTE_URL,
-    `Cannot parse remote URL: ${url}`,
-    { url },
-  );
+  return {
+    host: parts.host,
+    ...target,
+    platform: detectPlatform(parts.host),
+  };
 }
 
+/**
+ * Classifies a host by name.
+ *
+ * @param host - Host name; compared case-insensitively.
+ * @returns `github` for github.com, `gitlab` for gitlab.com,
+ *   `gitlab-self-hosted` when a dot-separated label starts with `gitlab`,
+ *   otherwise `unknown`.
+ */
 export function detectPlatform(host: string): RemoteInfo['platform'] {
-  if (host === 'github.com') return 'github';
-  if (host === 'gitlab.com') return 'gitlab';
+  const lower = host.toLowerCase();
+  if (lower === 'github.com') return 'github';
+  if (lower === 'gitlab.com') return 'gitlab';
+  if (lower.split('.').some((label) => label.startsWith('gitlab'))) {
+    return 'gitlab-self-hosted';
+  }
   return 'unknown';
 }
 

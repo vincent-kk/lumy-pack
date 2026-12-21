@@ -88,3 +88,100 @@ describe('detectPlatform', () => {
     expect(detectPlatform('bitbucket.org')).toBe('unknown');
   });
 });
+
+describe('parseRemoteUrl regressions', () => {
+  it('regression D2: drops userinfo from https URLs and never echoes it', () => {
+    const result = parseRemoteUrl('https://user:token@github.com/o/r');
+    expect(result).toMatchObject({ host: 'github.com', owner: 'o', repo: 'r' });
+    const json = JSON.stringify(result);
+    expect(json).not.toContain('user');
+    expect(json).not.toContain('token');
+  });
+
+  it('regression D2: parses ssh URL with port', () => {
+    const result = parseRemoteUrl('ssh://git@github.com:2222/o/r.git');
+    expect(result).toMatchObject({ host: 'github.com', owner: 'o', repo: 'r' });
+  });
+
+  it('regression D2: accepts any scp user name', () => {
+    const result = parseRemoteUrl('deploy@github.com:o/r.git');
+    expect(result).toMatchObject({ host: 'github.com', owner: 'o', repo: 'r' });
+  });
+
+  it('regression D2: scp form has no port (guard)', () => {
+    const result = parseRemoteUrl('git@github.com:2222/r.git');
+    expect(result).toMatchObject({
+      host: 'github.com',
+      owner: '2222',
+      repo: 'r',
+    });
+  });
+
+  it('regression D2: trims trailing slashes and .git/', () => {
+    expect(parseRemoteUrl('https://github.com/o/r/').repo).toBe('r');
+    expect(parseRemoteUrl('https://github.com/o/r.git/').repo).toBe('r');
+  });
+
+  it('regression D2: lowercases host', () => {
+    const result = parseRemoteUrl('https://GitHub.com/o/r');
+    expect(result.host).toBe('github.com');
+    expect(result.platform).toBe('github');
+  });
+
+  it.each(['https://github.com/o/r?x=1', 'https://github.com/o/r#x'])(
+    'regression D2: rejects %s',
+    (url) => {
+      expect(() => parseRemoteUrl(url)).toThrow(LineLoreError);
+      try {
+        parseRemoteUrl(url);
+      } catch (err) {
+        expect((err as LineLoreError).code).toBe(
+          LineLoreErrorCode.INVALID_REMOTE_URL,
+        );
+      }
+    },
+  );
+
+  it('regression D2: rejected credentialed URL leaks no credential', () => {
+    let caught: unknown;
+    try {
+      parseRemoteUrl('https://user:s3cret@github.com/o/r?x=1');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(LineLoreError);
+    const error = caught as LineLoreError;
+    expect(error.code).toBe(LineLoreErrorCode.INVALID_REMOTE_URL);
+    const dump = `${error.message}${JSON.stringify(error.context)}`;
+    expect(dump).not.toContain('s3cret');
+    expect(dump).not.toContain('user:');
+  });
+
+  it('regression D2: a password containing @ is fully redacted', () => {
+    let caught: unknown;
+    try {
+      parseRemoteUrl('https://user:p@ss@github.com/o/r?x=1');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(LineLoreError);
+    const error = caught as LineLoreError;
+    const dump = `${error.message}${JSON.stringify(error.context)}`;
+    expect(dump).not.toContain('ss@');
+    expect(dump).toContain('***@github.com/o/r');
+  });
+
+  it('regression D2: rejects file:// and local paths', () => {
+    expect(() => parseRemoteUrl('file:///srv/o/r.git')).toThrow(LineLoreError);
+    expect(() => parseRemoteUrl('/srv/o/r.git')).toThrow(LineLoreError);
+    expect(() => parseRemoteUrl('../o/r.git')).toThrow(LineLoreError);
+  });
+
+  it('regression A3: self-hosted gitlab host is gitlab-self-hosted', () => {
+    expect(parseRemoteUrl('git@gitlab.example.com:o/r.git').platform).toBe(
+      'gitlab-self-hosted',
+    );
+    expect(detectPlatform('GitLab.Example.com')).toBe('gitlab-self-hosted');
+    expect(detectPlatform('git.corp.example')).toBe('unknown');
+  });
+});
