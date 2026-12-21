@@ -1,20 +1,10 @@
 {
-  "version": "2.0",
+  "version": "3.0",
   "language": "ko",
   "adapters": {
     "mode": "auto",
     "enabled": [
       "ecmascript"
-    ]
-  },
-  "structure": {
-    "additionalAllowedPeers": [
-      {
-        "basename": "cli.ts",
-        "paths": [
-          "**/packages/scene-sieve/src"
-        ]
-      }
     ]
   },
   "rules": {
@@ -42,5 +32,15 @@
       "enabled": true,
       "severity": "warning"
     }
+  },
+  "structure": {
+    "allowedPeers": [
+      {
+        "basename": "cli.ts",
+        "paths": [
+          "**/packages/scene-sieve/src"
+        ]
+      }
+    ]
   }
 }
