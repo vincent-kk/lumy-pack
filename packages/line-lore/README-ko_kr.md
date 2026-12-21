@@ -145,7 +145,7 @@ Strategy 3 — 로컬 규칙 (L3g) ────────── 비용: git �
   │ 성공? → PRInfo 반환
   ▼
 Strategy 4 — Patch-ID 매칭 ─────────── 비용: 500개+ 커밋 스트리밍
-  │ 대상 계산: git show --format= -m --first-parent sha | git patch-id --stable
+  │ 대상 계산: git show --root --format= -m --first-parent sha | git patch-id --stable
   │ 일괄 스캔: git log -500 -p HEAD | git patch-id --stable
   │            (--deep 모드: 2000개 커밋)
   │ 동일 patch-id + 다른 SHA인 후보 탐색
@@ -154,7 +154,7 @@ Strategy 4 — Patch-ID 매칭 ─────────── 비용: 500개+
 모두 실패 → null
 ```
 
-**왜 이 순서인가?** 직접 API 조회는 Level 2에서 가장 강한 신호이므로 로컬 ancestry 휴리스틱보다 먼저 실행합니다. 로컬 규칙은 여전히 patch-id 스캔보다 저렴하며, 대부분의 merge 기반 워크플로를 diff 스트리밍 없이 해결합니다. 한 커밋을 담은 병합된 PR이 여럿이면, 체크아웃한 브랜치와 상관없이 가장 먼저 병합된 PR을 돌려줍니다.
+**왜 이 순서인가?** 직접 API 조회는 Level 2에서 가장 강한 신호이므로 로컬 ancestry 휴리스틱보다 먼저 실행합니다. 로컬 규칙은 여전히 patch-id 스캔보다 저렴하며, 대부분의 merge 기반 워크플로를 diff 스트리밍 없이 해결합니다. Level 2에서 한 커밋을 담은 병합된 PR이 여럿이면, 체크아웃한 브랜치와 상관없이 가장 먼저 병합된 PR을 돌려줍니다. API가 없으면 로컬 규칙이 `refs/remotes/<remote>/HEAD` 사슬의 PR을 돌려주므로 답이 다를 수 있습니다.
 
 **Patch-ID란?** `git patch-id --stable`은 커밋의 diff에서 모든 메타데이터(작성자, 날짜, 메시지)를 제외하고 콘텐츠 기반 해시를 생성합니다. 커밋이 rebase되면 SHA는 변경되지만 patch-id는 동일하게 유지되므로, rebase된 커밋을 결정론적으로 매칭할 수 있습니다.
 
@@ -359,7 +359,7 @@ gh auth login --hostname git.corp.com
 git config --global line-lore.code.example.com.platform gitlab-self-hosted
 ```
 
-플랫폼이 정해지기 전에는 `gh`나 `glab`을 실행하지 않습니다. API가 PR 주소를 주지 않으면(Level 0, 1) 원격 정보로 주소를 만듭니다: `https://<host>/<owner>/<repo>/pull/<n>`, GitLab은 `/-/merge_requests/<n>`.
+플랫폼이 정해지기 전에는 `gh`나 `glab`을 실행하지 않습니다. API가 PR 주소를 주지 않으면(예: Level 1) 원격 정보로 주소를 만듭니다: `https://<host>/<owner>/<repo>/pull/<n>`, GitLab은 `/-/merge_requests/<n>`.
 
 ## 프로그래밍 API 참조
 

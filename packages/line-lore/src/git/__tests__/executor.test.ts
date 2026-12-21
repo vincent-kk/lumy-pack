@@ -56,6 +56,22 @@ describe('gitExec', () => {
     });
   });
 
+  it('keeps the cause when the command could not start', async () => {
+    mockExeca.mockResolvedValueOnce({
+      stdout: '',
+      stderr: '',
+      exitCode: undefined,
+      failed: true,
+      shortMessage: 'Command failed with ENOENT: gh\nspawn gh ENOENT',
+    });
+
+    const error = await shellExec('gh', []).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LineLoreError);
+    expect((error as LineLoreError).message).toContain('ENOENT');
+    expect((error as LineLoreError).message).not.toContain('undefined');
+  });
+
   it('throws when the command ended without an exit code (output too large)', async () => {
     mockExeca.mockResolvedValueOnce({
       stdout: 'cut off',

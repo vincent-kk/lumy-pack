@@ -895,7 +895,7 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
      * - PR#20 (base: main, merged later — umbrella/release PR)
      *
      * Expected: PR#10 (oldest = most direct), NOT PR#20 (default branch).
-     * This tests the preferredBase > oldest selection logic.
+     * This tests the earliest-merged selection logic.
      */
 
     repo.commit(

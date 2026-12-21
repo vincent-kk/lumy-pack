@@ -6,6 +6,7 @@ describe('commitDiffArgs', () => {
   it('builds a first-parent show command without paths', () => {
     expect(commitDiffArgs('abc123')).toEqual([
       'show',
+      '--root',
       '--format=',
       '-m',
       '--first-parent',
@@ -17,6 +18,7 @@ describe('commitDiffArgs', () => {
   it('appends the paths after the separator', () => {
     expect(commitDiffArgs('abc123', ['a.ts', 'b.ts'])).toEqual([
       'show',
+      '--root',
       '--format=',
       '-m',
       '--first-parent',

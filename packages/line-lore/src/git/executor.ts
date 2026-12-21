@@ -7,6 +7,8 @@ interface FinishState {
   exitCode?: number;
   failed?: boolean;
   timedOut?: boolean;
+  /** execa's one-line reason, such as `spawn gh ENOENT` */
+  shortMessage?: string;
 }
 
 /**
@@ -23,7 +25,8 @@ function throwIfUnfinished(
     throw new LineLoreError(LineLoreErrorCode.GIT_TIMEOUT, `${label} timed out`, context);
   }
   if (result.failed && result.exitCode === undefined) {
-    throw new LineLoreError(failCode, `${label} did not finish`, context);
+    const cause = result.shortMessage ? `: ${result.shortMessage}` : '';
+    throw new LineLoreError(failCode, `${label} did not finish${cause}`, context);
   }
 }
 
@@ -43,7 +46,7 @@ async function execCommand(
       reject: false,
     });
 
-    throwIfUnfinished(result, `${command} ${args[0]}`, failCode, {
+    throwIfUnfinished(result, [command, ...args.slice(0, 1)].join(' '), failCode, {
       command,
       args,
       timeout,

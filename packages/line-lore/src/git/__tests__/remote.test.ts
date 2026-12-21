@@ -171,6 +171,31 @@ describe('parseRemoteUrl regressions', () => {
     expect(dump).toContain('***@github.com/o/r');
   });
 
+  it('regression D2: rejects an unencoded / in the password without leaking it', () => {
+    for (const url of [
+      'https://user:pa/ss@host.example/o/r',
+      'user:pa/ss@host.example:o/r',
+    ]) {
+      let caught: unknown;
+      try {
+        parseRemoteUrl(url);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(LineLoreError);
+      const error = caught as LineLoreError;
+      const dump = `${error.message}${JSON.stringify(error.context)}`;
+      expect(dump).not.toContain('pa/ss');
+      expect(dump).not.toContain('user:pa');
+    }
+  });
+
+  it('regression A3: repeated slashes in the path are collapsed', () => {
+    const result = parseRemoteUrl('https://github.com//o//r');
+    expect(result.owner).toBe('o');
+    expect(result.repo).toBe('r');
+  });
+
   it('regression D2: rejects file:// and local paths', () => {
     expect(() => parseRemoteUrl('file:///srv/o/r.git')).toThrow(LineLoreError);
     expect(() => parseRemoteUrl('/srv/o/r.git')).toThrow(LineLoreError);

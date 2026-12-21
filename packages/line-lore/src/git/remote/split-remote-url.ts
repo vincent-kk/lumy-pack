@@ -39,7 +39,8 @@ function splitScpForm(url: string): SplitRemoteUrl | null {
  *
  * @param url - Remote URL as printed by `git remote get-url`.
  * @returns The host and path, or `null` for query/fragment URLs, local paths,
- *   `file://`, unsupported schemes, and an empty host.
+ *   `file://`, unsupported schemes, an empty host, and a path holding `@`
+ *   (an unencoded `/` in a password would otherwise move it into the path).
  */
 export function splitRemoteUrl(url: string): SplitRemoteUrl | null {
   if (/[?#]/.test(url)) return null;
@@ -47,5 +48,7 @@ export function splitRemoteUrl(url: string): SplitRemoteUrl | null {
   const parts = urlForm
     ? splitUrlForm(urlForm[1], urlForm[2])
     : splitScpForm(url);
-  return parts && parts.host !== '' ? parts : null;
+  return parts && parts.host !== '' && !parts.path.includes('@')
+    ? parts
+    : null;
 }

@@ -148,7 +148,7 @@ Strategy 3 — Local rules (L3g) ─────── cost: 1-4 git processes
   │ found? → return PRInfo
   ▼
 Strategy 4 — Patch-ID matching ─────── cost: streaming 500+ commits
-  │ Compute target: git show --format= -m --first-parent sha | git patch-id --stable
+  │ Compute target: git show --root --format= -m --first-parent sha | git patch-id --stable
   │ Batch scan:     git log -500 -p HEAD | git patch-id --stable
   │                 (--deep mode: 2000 commits)
   │ Find candidate with same patch-id but different SHA
@@ -157,7 +157,7 @@ Strategy 4 — Patch-ID matching ─────── cost: streaming 500+ comm
 All failed → null
 ```
 
-**Why this order?** Direct API lookup is the strongest Level 2 signal, so it runs before local ancestry heuristics. Local rules are still cheaper than patch-id scanning and resolve most merge-based workflows without diff streaming. When several merged PRs contain a commit, the earliest-merged PR is returned, whatever branch is checked out.
+**Why this order?** Direct API lookup is the strongest Level 2 signal, so it runs before local ancestry heuristics. Local rules are still cheaper than patch-id scanning and resolve most merge-based workflows without diff streaming. At Level 2, when several merged PRs contain a commit, the earliest-merged PR is returned, whatever branch is checked out; without the API, the local rules return the PR on the `refs/remotes/<remote>/HEAD` chain, which can differ.
 
 **Patch-ID explained**: `git patch-id --stable` generates a content-based hash from a commit's diff, ignoring all metadata (author, date, message). When a commit is rebased, its SHA changes but the patch-id stays the same — enabling deterministic matching of rebased commits.
 
@@ -362,7 +362,7 @@ Platform is auto-detected from your git remote URL (`https://`, `ssh://`, and sc
 git config --global line-lore.code.example.com.platform gitlab-self-hosted
 ```
 
-No `gh` or `glab` process runs before the platform is decided. When the API gives no PR URL (Level 0 and 1), line-lore builds it from the remote: `https://<host>/<owner>/<repo>/pull/<n>`, or `/-/merge_requests/<n>` for GitLab.
+No `gh` or `glab` process runs before the platform is decided. When the API gives no PR URL (for example at Level 1), line-lore builds it from the remote: `https://<host>/<owner>/<repo>/pull/<n>`, or `/-/merge_requests/<n>` for GitLab.
 
 ## Programmatic API Reference
 

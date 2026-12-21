@@ -46,6 +46,21 @@ describe('computePatchId on real repositories', () => {
     );
   });
 
+  it('regression D8: root commit has a patch-id when log.showRoot is false', async () => {
+    const quiet = await RepoBuilder.create();
+    try {
+      const quietRoot = quiet.commit({ 'a.ts': 'one\n' }, 'root');
+      quiet.run('config', 'log.showRoot', 'false');
+      const result = await computePatchId(quietRoot, {
+        cwd: quiet.path,
+        noCache: true,
+      });
+      expect(result).not.toBeNull();
+    } finally {
+      await quiet.cleanup();
+    }
+  });
+
   it('regression D8: normal commit matches diff against its parent', async () => {
     const result = await computePatchId(normal, {
       cwd: repo.path,
