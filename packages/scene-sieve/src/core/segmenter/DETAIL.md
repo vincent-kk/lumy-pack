@@ -35,6 +35,7 @@ frames 입력과 file 모드의 GIF를 제외한 입력을 받아, 원본 길이
 ### `runSegmentedPipeline(options: SieveOptions, resolvedOptions: ResolvedOptions): Promise<SieveResult>`
 
 - `computeSegmentPlan`으로 계획을 만들고 `scheduling/run-cancellable-tasks.ts`의 `runCancellableTasks(tasks, resolvedOptions.concurrency, options.signal)`로 세그먼트를 병렬 실행한다. 각 작업은 받은 작업 신호로 `createSegmentWorkspace`와 `processSegment`를 실행한다.
+- `ANALYZING` 진행률은 세그먼트 분석 진행률의 가중합이다. 세그먼트의 가중치는 그 `duration`을 계획된 모든 세그먼트 `duration`의 합으로 나눈 값이다. 격자점이 없어 계획에서 빠진 구간은 분모에 들어가지 않으므로, 모든 세그먼트가 100이면 가중합도 100이다.
 - 중단 확인 지점: 호출 시작(이미 abort된 신호는 workspace 없이 reject), workspace 생성 뒤, 입력 해석 뒤, 각 세그먼트 시작 전, 가지치기 전, finalize 전. 메타데이터는 `getVideoMetadata(inputPath, signal)`로 취소 가능하게 읽고, `finalizeSelection(ctx, selected, signal)`에 신호를 넘긴다.
 - `catch`는 먼저 `options.signal?.throwIfAborted()`를 실행해 중단을 감싸지 않은 `signal.reason`으로 reject한다.
 - 병합 결과에 최종 가지치기를 적용하고, 최종 출력 컨텍스트에는 전역 `effectiveFps`와 원본 `sourceDurationSec`을 둔다. Finalize는 일반 경로와 같은 `finalizeSelection`(core의 output organ)에 위임한다. 반환 video·frames·sheet는 문서와 같고 API animations는 0-based를 유지한다. sheetBuffer는 buffer/frames 모드에만 있으며 시트가 없으면 두 시트 키를 모두 생략한다.
@@ -66,6 +67,11 @@ frames 입력과 file 모드의 GIF를 제외한 입력을 받아, 원본 길이
 - 세그먼트 도구 실행 중 abort하면 시작한 세그먼트의 도구가 모두 종료된 뒤 `signal.reason`으로 reject하고 workspace가 남지 않는다.
 - abort 뒤에는 아직 시작하지 않은 세그먼트가 시작하지 않는다.
 - 세그먼트 하나가 실패하면 형제가 멈추고, 모두 정착한 뒤 같은 첫 오류로 reject한다.
+
+### segment-progress — 분할 경로의 진행률
+
+- 모든 세그먼트가 분석 진행률 100을 보고하면 가중 `ANALYZING` 진행률은 100이다.
+- 격자점이 없는 구간이 계획에서 빠진 입력도 같다. 예: `maxSegmentDuration` 300초에서 300.033초, 301초, 601초 입력.
 
 ### segment-context — FPS·해상도 전달
 
