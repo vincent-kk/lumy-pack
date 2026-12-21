@@ -486,7 +486,8 @@ export async function runSegmentedPipeline(
 
     // 5. Process segments with concurrency limit
     const segmentProgresses = new Array<number>(segments.length).fill(0);
-    const weights = map(segments, (s) => s.duration / totalDuration);
+    const plannedDuration = segments.reduce((sum, s) => sum + s.duration, 0);
+    const weights = map(segments, (s) => s.duration / plannedDuration);
 
     const emitOverallProgress = (phase: 'EXTRACTING' | 'ANALYZING') => {
       if (!options.onProgress) return;
