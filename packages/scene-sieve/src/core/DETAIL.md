@@ -17,6 +17,7 @@
 
 - Init(workspace 생성, 입력 해석) → Extract → Analyze → Prune → Finalize를 순차 실행한다. 진행 콜백의 phase는 이 순서로만 전진한다.
 - 긴 입력은 오케스트레이터가 세그먼트 경로로 위임하며, 세그먼트마다 같은 순서를 반복하고 병합 후 Finalize한다.
+- 선택 옵션 `signal`(`AbortSignal`)은 단계 함수의 끝 선택 인자로 전달하며 `ProcessContext`에 넣지 않는다. 각 단계 사이, 각 세그먼트 시작 전, 분석의 각 배치 시작 전, Finalize의 시트 전과 결과 쓰기 전에 확인한다. 중단 계약의 전체는 `../DETAIL.md`의 중단 절이 소유한다.
 
 ### Internal utility placement
 
@@ -47,7 +48,7 @@
 
 ### 출력 organ `utils/output/`
 
-- `finalizeSelection(ctx, selected)`은 컨텍스트를 변경하지 않고 buildVideoMetadata를 한 번 호출한다. sheet 설정이 있고 선택이 비어 있지 않으며 출력 가로·세로가 양수일 때 시트를 렌더한다. 이어 buildSieveMetadata로 문서를 조립한다.
+- `finalizeSelection(ctx, selected, signal?)`은 컨텍스트를 변경하지 않고 buildVideoMetadata를 한 번 호출한다. sheet 설정이 있고 선택이 비어 있지 않으며 출력 가로·세로가 양수일 때 시트를 렌더한다. 이어 buildSieveMetadata로 문서를 조립한다. 시트 렌더 전과 모드별 결과 쓰기 전에 `signal?.throwIfAborted()`를 확인하며, 결과 쓰기가 시작된 뒤에는 확인하지 않는다.
 - file 모드는 workspace entry의 finalizeOutput에 문서와 시트 바이트를 전달하고, buffer/frames 모드는 readFramesAsBuffers를 호출한다. 반환값은 outputFiles·선택적 outputBuffers·document·0-based animations이며 sheetBuffer는 메모리 모드에서 시트를 렌더했을 때만 키를 생성한다.
 - 런타임 버전은 공통 조상 src의 constants organ이 제공하는 PACKAGE_VERSION을 사용한다. 이 내부 상수는 CLI와 metadata가 같은 설치 패키지 버전을 보고하도록 manifest를 실행 시 읽는다.
 - 문서는 실행 시간·임시 경로를 포함하지 않는다. 동일 입력·출처 basename·선택 파라미터·sheet/includeEdges 설정이면 .metadata.json 바이트가 같으며 concurrency는 결과에 영향을 주지 않는다. 시트 바이트 동일성은 같은 기계·sharp·폰트 범위다.
@@ -98,4 +99,4 @@
 
 ## Last Updated
 
-2026-09-18
+2026-12-22

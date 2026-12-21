@@ -20,6 +20,7 @@
 - 위반 시 `Error('<name> must be <requirement>, received: <value>')`를 던진다. 이 메시지는 CLI의 `classifyError`가 `INVALID_INPUT`으로 분류한다.
 - `NaN`은 유한하지 않으므로 거부된다. CLI는 정수 옵션의 소수나 숫자 뒤 쓰레기 문자를 `NaN`으로 넘겨 이 검증에 맡긴다.
 - sheet는 boolean 또는 배열이 아닌 객체여야 한다. 배열과 null은 기본값 적용 전에 거부한다. 객체의 columns·tileWidth·maxTiles는 각각 정수 ≥ 1·16·2, label은 boolean이어야 한다. 오류 이름은 `sheet.columns`처럼 하위 필드까지 포함한다.
+- `signal`은 지정했을 때 `Object.prototype.toString.call(signal) === '[object AbortSignal]'`이어야 한다. execa 9.6.1의 `cancelSignal` 검증과 같은 판정이므로 두 검사가 같은 신호를 받는다. 위반은 `signal must be an AbortSignal, received: <value>`이다. `signal`은 `ResolvedOptions`에 옮기지 않는다.
 - 이 파일은 export 하나(`validateOptions`)만 가지며 소비자는 `resolveOptions`뿐이다.
 
 ### `resolveInput(options: SieveOptions, workspacePath: string): Promise<{ frames: FrameNode[]; resolvedInputPath?: string }>`
@@ -34,6 +35,7 @@
 
 - 표의 각 옵션에 대해 범위 밖·비정수·비유한 값은 `<name> must be …, received: <value>` 메시지로 거부된다.
 - 지정하지 않은 옵션은 검증하지 않고 기본값을 받는다.
+- AbortSignal이 아닌 `signal`은 같은 메시지 형식으로 거부된다.
 - `resolveOptions` 결과의 `pruneMode`는 언제나 `threshold-with-cap`이다.
 
 ### input-modes — 세 입력 모드 정착
@@ -44,4 +46,4 @@
 
 ## Last Updated
 
-2026-09-18
+2026-12-22

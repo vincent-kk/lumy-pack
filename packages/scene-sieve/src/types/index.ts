@@ -34,6 +34,12 @@ export interface SieveOptionsBase {
   onProgress?: (phase: ProgressPhase, percent: number) => void;
   maxSegmentDuration?: number; // in seconds, default: 300 (5 minutes)
   concurrency?: number; // number of segments processed in parallel, default: 2
+  /**
+   * Cancels the run. Aborting stops running ffmpeg/ffprobe (SIGTERM, then SIGKILL after 2 s),
+   * removes the workspace unless `debug` is set, and rejects with `signal.reason` unchanged.
+   * An already aborted signal rejects before any workspace or tool is created.
+   */
+  signal?: AbortSignal;
 }
 
 // ── Public API Type ──

@@ -22,14 +22,18 @@ import {
 
 /**
  * Run the five pipeline stages, delegating segmented inputs to the segmenter.
- * @param options - Mode-specific input and optional pipeline settings.
+ * @param options - Mode-specific input and optional pipeline settings, including an abort signal.
  * @returns Selected outputs with v2 frame metadata and zero-based API animations.
- * @throws Propagates stage failures after cleaning the workspace unless debug is enabled.
+ * @throws Propagates stage failures after cleaning the workspace unless debug is enabled;
+ *   an aborted `options.signal` rejects with its reason unchanged, before any workspace
+ *   exists when the signal is already aborted.
  */
 export async function runPipeline(options: SieveOptions): Promise<SieveResult> {
   setDebugMode(options.debug ?? false);
 
   const resolvedOptions = resolveOptions(options);
+  const { signal } = options;
+  signal?.throwIfAborted();
 
   // Long video segmentation: delegate to segmented pipeline if applicable
   if (shouldSegment(resolvedOptions, options)) {
@@ -61,6 +65,7 @@ export async function runPipeline(options: SieveOptions): Promise<SieveResult> {
     // 1. Init workspace
     ctx.workspacePath = await createWorkspace(sessionId);
     logger.debug(`Workspace created: ${ctx.workspacePath}`);
+    signal?.throwIfAborted();
 
     // 2. Resolve input
     ctx.status = 'EXTRACTING';
@@ -68,6 +73,7 @@ export async function runPipeline(options: SieveOptions): Promise<SieveResult> {
       options,
       ctx.workspacePath,
     );
+    signal?.throwIfAborted();
 
     if (resolvedOptions.mode === 'frames') {
       // 'frames' mode: buffers already written as FrameNodes
@@ -82,19 +88,24 @@ export async function runPipeline(options: SieveOptions): Promise<SieveResult> {
           inputPath: resolvedInputPath,
         },
       };
-      ctx.frames = await extractFrames(extractCtx);
+      ctx.frames = await extractFrames(extractCtx, signal);
       ctx.effectiveFps = extractCtx.effectiveFps;
       ctx.sourceDurationSec = extractCtx.sourceDurationSec;
     }
 
     ctx.emitProgress(100);
+    signal?.throwIfAborted();
 
     // 3. Analyze frame similarity
     ctx.status = 'ANALYZING';
-    const { edges, animations, analysisResolution } = await analyzeFrames(ctx);
+    const { edges, animations, analysisResolution } = await analyzeFrames(
+      ctx,
+      signal,
+    );
     ctx.graph = edges;
     ctx.animations = animations;
     ctx.analysisResolution = analysisResolution;
+    signal?.throwIfAborted();
 
     // 4. Prune: threshold + count cap
     ctx.status = 'PRUNING';
@@ -106,11 +117,12 @@ export async function runPipeline(options: SieveOptions): Promise<SieveResult> {
     );
     const prunedFrames = filter(ctx.frames, (f) => survivingIds.has(f.id));
     ctx.emitProgress(100);
+    signal?.throwIfAborted();
 
     // 5. Finalize output
     ctx.status = 'FINALIZING';
 
-    const finalized = await finalizeSelection(ctx, prunedFrames);
+    const finalized = await finalizeSelection(ctx, prunedFrames, signal);
     ctx.emitProgress(100);
 
     ctx.status = 'SUCCESS';
@@ -133,6 +145,8 @@ export async function runPipeline(options: SieveOptions): Promise<SieveResult> {
     };
   } catch (error) {
     ctx.status = 'FAILED';
+    // An abort rejects with signal.reason itself, never an Error wrapping it.
+    signal?.throwIfAborted();
     ctx.error = error instanceof Error ? error : new Error(String(error));
     logger.error(`Pipeline failed: ${ctx.error.message}`);
     throw ctx.error;

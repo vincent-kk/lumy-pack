@@ -619,11 +619,14 @@ async function analyzeBatch(
  * 3. Spatio-temporal IoU Tracking
  * 4. G(t) Information Gain Scoring
  * @param ctx - Frames, analysis options, and the progress callback for this run.
+ * @param signal - Optional abort signal, checked before each batch; handles are freed on abort.
  * @returns Adjacent scores and tracked animations in analysis coordinates.
- * @throws Propagates runtime errors and rejects total failure of two or more pairs after cleanup.
+ * @throws Propagates runtime errors and rejects total failure of two or more pairs after cleanup;
+ *   rejects with `signal.reason` once the signal is aborted.
  */
 export async function analyzeFrames(
   ctx: ProcessContext,
+  signal?: AbortSignal,
 ): Promise<AnalysisResult> {
   const { frames } = ctx;
   if (frames.length < 2)
@@ -653,6 +656,7 @@ export async function analyzeFrames(
   try {
     akaze = new cvLib.AKAZE();
     for (let i = 0; i < frames.length - 1; i += OPENCV_BATCH_SIZE) {
+      signal?.throwIfAborted();
       const batch = [
         frames[i],
         ...frames.slice(i + 1, i + 1 + OPENCV_BATCH_SIZE),

@@ -1,12 +1,20 @@
 import type { SieveOptions } from '../../../types/index.js';
 
 /**
- * Reject invalid numeric options before defaults or pipeline effects are applied.
- * @param options - Supplied options; omitted numeric fields use pipeline defaults.
- * @returns Nothing when all supplied numeric fields satisfy their contracts.
+ * Reject invalid options before defaults or pipeline effects are applied.
+ * @param options - Supplied options; omitted fields use pipeline defaults.
+ * @returns Nothing when all supplied numeric, sheet and signal fields satisfy their contracts.
  * @throws An input error naming the invalid option and its received value.
  */
 export function validateOptions(options: SieveOptions): void {
+  // Same check as execa's cancelSignal validation, so both accept the same signals.
+  if (
+    options.signal !== undefined &&
+    Object.prototype.toString.call(options.signal) !== '[object AbortSignal]'
+  ) {
+    throw new Error(`signal must be an AbortSignal, received: ${String(options.signal)}`);
+  }
+
   const rules = [
     ['count', 1, Infinity, true, false, 'an integer >= 1'],
     ['threshold', 0, 1, false, true, 'in range (0, 1] and finite'],

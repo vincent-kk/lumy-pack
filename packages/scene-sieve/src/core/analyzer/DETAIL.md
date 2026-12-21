@@ -6,7 +6,7 @@
 
 ## API Contracts
 
-### `analyzeFrames(ctx: ProcessContext): Promise<AnalysisResult>`
+### `analyzeFrames(ctx: ProcessContext, signal?: AbortSignal): Promise<AnalysisResult>`
 
 - 프레임이 2개 미만이면 분석하지 않고 `{ edges: [], animations: [], analysisResolution: { width: 0, height: 0 } }`를 반환한다.
 - OpenCV 런타임을 초기화하고 AKAZE 검출기를 하나 만들어 모든 배치가 공유한다. `finally`에서 마지막 carry의 특징점과 검출기를 해제한다.
@@ -15,6 +15,7 @@
 - animation tracker는 `ctx.effectiveFps ?? ctx.options.fps`, `ctx.options.iouThreshold`, `ctx.options.animationThreshold`를 쓰며 배치를 가로질러 상태를 유지한다.
 - 쌍 분석 예외는 `logger.warn`으로 노출하고 점수 0의 edge를 기록하며 실패 수를 배치 전체에서 합산한다. 점수가 0이라는 이유만으로 실패로 세지 않는다. 전체 쌍이 2개 이상이고 모두 실패하면 `All <n> frame pairs failed analysis` 오류를 던진다. 일부 실패나 단 한 쌍의 실패는 경고와 fallback 결과를 유지한다.
 - 배치마다 `ctx.emitProgress`로 진행률을 알린다.
+- 분석은 같은 프로세스 안의 계산이라 도구 취소로 멈추지 않는다. 그래서 각 배치를 시작하기 전에 `signal?.throwIfAborted()`로 `AbortSignal`을 확인한다. abort되면 `signal.reason`을 던지고, 기존 `finally`가 carry 특징점과 검출기를 해제한다. abort가 반영되기까지 최대 한 배치(`OPENCV_BATCH_SIZE` 쌍)를 기다린다.
 - 성공한 쌍의 `ScoreEdge.change`는 분석 좌표의 클러스터를 DBSCAN 순서로 보존한다. `animationIndices.has(i)`인 클러스터는 animatedRegions, 나머지는 regions에 담는다. 이는 G(t) 감쇠 대상과 같은 집합이며 실패 쌍에는 change가 없다.
 
 ### `computeIoU(a: BoundingBox, b: BoundingBox): number`
@@ -80,7 +81,7 @@ export function computeNewPoints(cvLib: CvLib, prev: FrameFeatures, next: FrameF
 
 ### handle-lifetime — 네이티브 자원 누수 없음
 
-- [ ] 정상·예외 경로 모두에서 위 표의 핸들이 해제된다.
+- [ ] 정상·예외·중단 경로 모두에서 위 표의 핸들이 해제된다.
 - [ ] 검출기는 `analyzeFrames` 호출당 하나다.
 
 ### single-pass-features — 프레임당 한 번의 전처리·검출
@@ -115,4 +116,4 @@ export function computeNewPoints(cvLib: CvLib, prev: FrameFeatures, next: FrameF
 
 ## Last Updated
 
-2026-09-18
+2026-12-22

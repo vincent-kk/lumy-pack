@@ -40,6 +40,14 @@ describe('resolveOptions', () => {
     }
   });
 
+  it('rejects a signal that is not an AbortSignal as INVALID_INPUT', () => {
+    const options = { mode: 'frames', inputFrames: [], signal: {} } as unknown as Parameters<typeof resolveOptions>[0];
+    const resolve = () => resolveOptions(options);
+    expect(resolve).toThrow('signal must be an AbortSignal, received: [object Object]');
+    expect(classifyError(new Error('signal must be an AbortSignal, received: x'))).toBe('INVALID_INPUT');
+    expect(resolveOptions({ mode: 'frames', inputFrames: [], signal: new AbortController().signal })).not.toHaveProperty('signal');
+  });
+
   it('accepts inclusive limits and positive fractional rates', () => {
     expect(() =>
       resolveOptions({
