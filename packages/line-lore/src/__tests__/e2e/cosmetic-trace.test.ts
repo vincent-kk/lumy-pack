@@ -7,7 +7,8 @@ import { detectPlatformAdapter } from '@/platform/index.js';
 import { createMockPlatformAdapter } from '../helpers/mock-platform.js';
 import { RepoBuilder } from '../helpers/repo-builder.js';
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 

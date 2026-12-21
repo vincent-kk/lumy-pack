@@ -10,7 +10,8 @@ import {
 } from '../helpers/mock-platform.js';
 import { RepoBuilder } from '../helpers/repo-builder.js';
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -157,9 +158,8 @@ describe(
       expect(prNode).toBeDefined();
       expect(prNode!.prNumber).toBe(55);
       expect(prNode!.trackingMethod).toBe('ancestry-path');
-      expect(prNode!.confidence).toBe('exact');
-      // No URL from ancestry-path without API
-      expect(prNode!.prUrl).toBeFalsy();
+      expect(prNode!.confidence).toBe('structural');
+      expect(prNode!.prUrl).toBe('https://github.com/test/repo/pull/55');
     });
 
     it('Level 0 (git only): detectPlatformAdapter throws → no platform, message-parse only', async () => {

@@ -3,6 +3,27 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+/** Identity written to the committer fields of a commit. */
+export interface Committer {
+  name: string;
+  email: string;
+}
+
+/** Options for {@link RepoBuilder.commit} and {@link RepoBuilder.merge}. */
+export interface CommitOptions {
+  /** Committer identity; the author stays the repository user. */
+  committer?: Committer;
+}
+
+function committerEnv(committer?: Committer): Record<string, string> {
+  return committer
+    ? {
+        GIT_COMMITTER_NAME: committer.name,
+        GIT_COMMITTER_EMAIL: committer.email,
+      }
+    : {};
+}
+
 /**
  * Builds temporary git repositories for E2E tests.
  *
@@ -28,8 +49,15 @@ export class RepoBuilder {
     return builder;
   }
 
-  /** Write files, stage, and commit. Returns the new commit SHA. */
-  commit(files: Record<string, string>, message: string): string {
+  /**
+   * Write files, stage, and commit. Returns the new commit SHA.
+   * `options.committer` sets the committer identity (the author stays the repository user).
+   */
+  commit(
+    files: Record<string, string>,
+    message: string,
+    options?: CommitOptions,
+  ): string {
     for (const [filePath, content] of Object.entries(files)) {
       const fullPath = join(this.path, filePath);
       mkdirSync(dirname(fullPath), { recursive: true });
@@ -40,6 +68,7 @@ export class RepoBuilder {
     this.gitWithEnv(['commit', '-m', message], {
       GIT_AUTHOR_DATE: date,
       GIT_COMMITTER_DATE: date,
+      ...committerEnv(options?.committer),
     });
     return this.getHead();
   }
@@ -50,19 +79,48 @@ export class RepoBuilder {
     return this;
   }
 
+  /** Create and checkout a new branch that starts at `ref`. */
+  branchFrom(name: string, ref: string): this {
+    this.git('checkout', '-b', name, ref);
+    return this;
+  }
+
+  /**
+   * Point `refs/remotes/<remote>/<branch>` at the local `branch` and make
+   * `refs/remotes/<remote>/HEAD` follow it.
+   */
+  setRemoteHead(remote: string, branch: string): this {
+    this.git('update-ref', `refs/remotes/${remote}/${branch}`, branch);
+    this.git(
+      'symbolic-ref',
+      `refs/remotes/${remote}/HEAD`,
+      `refs/remotes/${remote}/${branch}`,
+    );
+    return this;
+  }
+
+  /** Run an arbitrary git command in the repository. Returns trimmed stdout. */
+  run(...args: string[]): string {
+    return this.git(...args);
+  }
+
   /** Checkout an existing branch or ref. */
   checkout(ref: string): this {
     this.git('checkout', ref);
     return this;
   }
 
-  /** Merge with --no-ff (creates a merge commit). Returns the merge commit SHA. */
-  merge(branch: string, message?: string): string {
+  /**
+   * Merge with --no-ff (creates a merge commit). Returns the merge commit SHA.
+   * `options.committer` sets the committer identity.
+   */
+  merge(branch: string, message?: string, options?: CommitOptions): string {
     const msg = message ?? `Merge branch '${branch}'`;
     const date = this.nextDate();
     this.gitWithEnv(['merge', '--no-ff', branch, '-m', msg], {
       GIT_AUTHOR_DATE: date,
       GIT_COMMITTER_DATE: date,
+      ...committerEnv(options?.committer),
     });
     return this.getHead();
   }

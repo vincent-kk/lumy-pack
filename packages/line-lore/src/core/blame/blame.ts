@@ -1,6 +1,6 @@
 import { forEach, map } from '@winglet/common-utils';
 
-import { gitExec } from '../../git/executor.js';
+import { gitExec } from '../../git/index.js';
 import type {
   BlameExecOptions,
   BlameResult,
@@ -27,7 +27,7 @@ export async function executeBlame(
 
   const result = await gitExec(args, options);
 
-  return parsePorcelainOutput(result.stdout);
+  return parsePorcelainOutput(result.stdout, file);
 }
 
 /**

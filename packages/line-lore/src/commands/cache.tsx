@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 
-import { clearCache } from '../core/core.js';
+import { clearCache } from '../core/index.js';
 
 export function registerCacheCommand(program: Command): void {
   const cacheCmd = program

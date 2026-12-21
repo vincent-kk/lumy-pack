@@ -3,3 +3,5 @@ runtime.json
 session-signals.json
 session-signals.lock
 tasks/
+sessions/
+directives/

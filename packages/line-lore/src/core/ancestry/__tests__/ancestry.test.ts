@@ -1,219 +1,170 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
-import { gitExec } from '@/git/executor.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
+import { gitExec } from '@/git/executor/executor.js';
 
+import { chooseBaseRef } from '../git-reads/choose-base-ref.js';
+import { extractPRFromMergeMessage } from '../git-reads/extract-pr-from-merge-message.js';
+import { isAncestorOrEqual } from '../git-reads/is-ancestor-or-equal.js';
 import {
   DEFAULT_ANCESTRY_TIMEOUT,
-  extractPRFromMergeMessage,
-  findMergeCommit,
-  findMergeCommits,
-  verifyMergeIntroducesCommit,
-} from '../ancestry.js';
-import type { AncestryResult } from '../ancestry.js';
+  readAncestryGraph,
+} from '../git-reads/read-ancestry-graph.js';
+import { readCommitFacts } from '../git-reads/read-commit-facts.js';
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
 const mockGitExec = gitExec as ReturnType<typeof vi.fn>;
+const SHA = 'abc123'.padEnd(40, '0');
+const ok = (stdout: string, exitCode = 0) => ({ stdout, stderr: '', exitCode });
 
-describe('findMergeCommit', () => {
+describe('readCommitFacts', () => {
   beforeEach(() => {
     mockGitExec.mockReset();
   });
 
-  it('finds the closest merge commit via ancestry-path', async () => {
-    // git log --merges --ancestry-path --first-parent
-    mockGitExec.mockResolvedValueOnce({
-      stdout:
-        'aaa1111111111111111111111111111111111111 bbb2222222222222222222222222222222222222 ccc3333333333333333333333333333333333333 Merge pull request #42 from feature\n',
-      stderr: '',
-      exitCode: 0,
-    });
-    // isAncestor(target, firstParent=bbb...) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent=ccc...) → is ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    const result = await findMergeCommit('abc123'.padEnd(40, '0'));
-
-    expect(result).not.toBeNull();
-    expect(result!.mergeCommitSha).toBe(
-      'aaa1111111111111111111111111111111111111',
+  it('reads parents, subject and committer with one git process', async () => {
+    mockGitExec.mockResolvedValueOnce(
+      ok('p1 p2\x1fMerge pull request #4 from a/b\x1fGitHub\x1fnoreply@github.com'),
     );
-    expect(result!.parentShas).toHaveLength(2);
-    expect(result!.subject).toContain('Merge pull request #42');
-  });
 
-  it('returns null when no merge commits found', async () => {
-    mockGitExec.mockResolvedValueOnce({
-      stdout: '',
-      stderr: '',
-      exitCode: 0,
+    const facts = await readCommitFacts(SHA, { cwd: '/repo' });
+
+    expect(facts).toEqual({
+      parents: ['p1', 'p2'],
+      subject: 'Merge pull request #4 from a/b',
+      committerName: 'GitHub',
+      committerEmail: 'noreply@github.com',
     });
-
-    const result = await findMergeCommit('abc123'.padEnd(40, '0'));
-    expect(result).toBeNull();
+    expect(mockGitExec).toHaveBeenCalledTimes(1);
+    expect(mockGitExec.mock.calls[0][0]).toEqual([
+      'log',
+      '-1',
+      '--no-show-signature',
+      '--format=%P%x1f%s%x1f%cn%x1f%ce',
+      SHA,
+    ]);
   });
 
-  it('returns null on git error', async () => {
+  it('returns no parents for a root commit', async () => {
+    mockGitExec.mockResolvedValueOnce(ok('\x1froot\x1fDev\x1fd@e.com'));
+
+    expect((await readCommitFacts(SHA))!.parents).toEqual([]);
+  });
+
+  it('returns null on git failure or empty output', async () => {
     mockGitExec.mockRejectedValueOnce(
-      new LineLoreError(LineLoreErrorCode.GIT_COMMAND_FAILED, 'failed'),
+      new LineLoreError(LineLoreErrorCode.GIT_COMMAND_FAILED, 'boom'),
     );
+    mockGitExec.mockResolvedValueOnce(ok(''));
 
-    const result = await findMergeCommit('abc123'.padEnd(40, '0'));
-    expect(result).toBeNull();
+    expect(await readCommitFacts(SHA)).toBeNull();
+    expect(await readCommitFacts(SHA)).toBeNull();
+  });
+});
+
+describe('isAncestorOrEqual', () => {
+  beforeEach(() => {
+    mockGitExec.mockReset();
   });
 
-  it('applies default 30s timeout budget when no timeout specified', async () => {
-    mockGitExec.mockRejectedValue(new Error('timeout'));
-    await findMergeCommit('abc123');
-    // First call (first-parent) should have timeout=30000
-    expect(vi.mocked(gitExec).mock.calls[0][1]).toEqual(
-      expect.objectContaining({ timeout: DEFAULT_ANCESTRY_TIMEOUT }),
-    );
-  });
-
-  it('allocates remaining time to fallback after first-parent', async () => {
-    // First-parent returns null (no result), takes ~0ms in test
+  it('is true on exit code 0 and false on 1 or 128, allowing both codes', async () => {
     mockGitExec
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 }) // first-parent: empty
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 }); // fallback: empty
+      .mockResolvedValueOnce(ok('', 0))
+      .mockResolvedValueOnce(ok('', 1))
+      .mockResolvedValueOnce(ok('', 128));
 
-    await findMergeCommit('abc123');
-
-    // Second call should have a timeout <= 30000 (remaining budget)
-    const secondCallTimeout = vi.mocked(gitExec).mock.calls[1]?.[1]?.timeout;
-    expect(secondCallTimeout).toBeDefined();
-    expect(secondCallTimeout).toBeLessThanOrEqual(DEFAULT_ANCESTRY_TIMEOUT);
-    expect(secondCallTimeout).toBeGreaterThan(0);
+    expect(await isAncestorOrEqual(SHA, 'HEAD')).toBe(true);
+    expect(await isAncestorOrEqual(SHA, 'HEAD')).toBe(false);
+    expect(await isAncestorOrEqual(SHA, 'refs/remotes/origin/HEAD')).toBe(false);
+    expect(mockGitExec.mock.calls[0][1]).toMatchObject({
+      allowExitCodes: [1, 128],
+    });
   });
 
-  it('uses user-provided timeout as budget', async () => {
-    mockGitExec.mockRejectedValue(new Error('timeout'));
-    await findMergeCommit('abc123', { timeout: 10_000 });
-    expect(vi.mocked(gitExec).mock.calls[0][1]).toEqual(
-      expect.objectContaining({ timeout: 10_000 }),
-    );
+  it('is false when git throws', async () => {
+    mockGitExec.mockRejectedValueOnce(new Error('timeout'));
+
+    expect(await isAncestorOrEqual(SHA, 'HEAD')).toBe(false);
   });
 });
 
-describe('findMergeCommits', () => {
+describe('chooseBaseRef', () => {
   beforeEach(() => {
     mockGitExec.mockReset();
   });
 
-  it('returns multiple verified candidates with first-parent results ordered first', async () => {
-    const commitSha = 'a'.repeat(40);
-    const fpMerge = 'b'.repeat(40);
-    const fullMerge = 'c'.repeat(40);
-    const parent1 = 'd'.repeat(40);
-    const parent2 = 'e'.repeat(40);
+  it('prefers the remote HEAD when the commit is its ancestor', async () => {
+    mockGitExec.mockResolvedValueOnce(ok('', 0));
 
-    mockGitExec.mockResolvedValueOnce({
-      stdout: `${fpMerge} ${parent1} ${parent2} Merge pull request #10 from feature\n`,
-      stderr: '',
-      exitCode: 0,
+    expect(await chooseBaseRef(SHA, 'upstream')).toEqual({
+      ref: 'refs/remotes/upstream/HEAD',
+      containsCommit: true,
     });
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+    expect(mockGitExec.mock.calls[0][0]).toEqual([
+      'merge-base',
+      '--is-ancestor',
+      SHA,
+      'refs/remotes/upstream/HEAD',
+    ]);
+  });
 
-    mockGitExec.mockResolvedValueOnce({
-      stdout: `${fpMerge} ${parent1} ${parent2} Merge pull request #10 from feature\n${fullMerge} ${parent1} ${parent2} Merge pull request #20 from branch\n`,
-      stderr: '',
-      exitCode: 0,
-    });
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+  it('falls back to HEAD when the commit is not an ancestor or the remote HEAD is missing', async () => {
+    mockGitExec.mockResolvedValueOnce(ok('', 1)).mockResolvedValueOnce(ok('', 128));
 
-    const result = await findMergeCommits(commitSha);
+    const notAncestor = await chooseBaseRef(SHA, 'origin');
+    const missing = await chooseBaseRef(SHA, 'origin');
 
-    expect(result).toHaveLength(2);
-    expect(result[0].mergeCommitSha).toBe(fpMerge);
-    expect(result[1].mergeCommitSha).toBe(fullMerge);
+    expect(notAncestor).toEqual({ ref: 'HEAD', containsCommit: false });
+    expect(missing).toEqual({ ref: 'HEAD', containsCommit: false });
   });
 });
 
-describe('verifyMergeIntroducesCommit', () => {
+describe('readAncestryGraph', () => {
   beforeEach(() => {
     mockGitExec.mockReset();
   });
 
-  const targetSha = 'target'.padEnd(40, '0');
-  const firstParent = 'first_parent'.padEnd(40, '0');
-  const secondParent = 'second_parent'.padEnd(40, '0');
-
-  function makeMerge(parents: string[]): AncestryResult {
-    return {
-      mergeCommitSha: 'merge'.padEnd(40, '0'),
-      parentShas: parents,
-      subject: 'Merge pull request #1',
-    };
-  }
-
-  it('returns true when target is ancestor of second parent only', async () => {
-    // isAncestor(target, firstParent) → exit code 1 (not ancestor)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent) → exit code 0 (is ancestor)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent]),
+  it('reads one ancestry-path log into a graph with the default timeout', async () => {
+    mockGitExec.mockResolvedValueOnce(
+      ok('m2\x1fm1 side\x1fMerge pull request #2 from a/b\nm1\x1f\x1froot-ish\n'),
     );
 
-    expect(result).toBe(true);
+    const graph = await readAncestryGraph(SHA, 'HEAD', { cwd: '/repo' });
+
+    expect(graph?.get('m2')).toEqual({
+      parents: ['m1', 'side'],
+      subject: 'Merge pull request #2 from a/b',
+    });
+    expect(graph?.get('m1')).toEqual({ parents: [], subject: 'root-ish' });
+    expect(mockGitExec).toHaveBeenCalledTimes(1);
+    expect(mockGitExec).toHaveBeenCalledWith(
+      [
+        'log',
+        '--ancestry-path',
+        '--no-show-signature',
+        '--format=%H%x1f%P%x1f%s',
+        `${SHA}..HEAD`],
+      expect.objectContaining({ cwd: '/repo', timeout: DEFAULT_ANCESTRY_TIMEOUT }),
+    );
   });
 
-  it('returns false when target is ancestor of BOTH parents', async () => {
-    // isAncestor(target, firstParent) → exit code 0 (is ancestor — already on mainline)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+  it('uses a caller-provided timeout', async () => {
+    mockGitExec.mockResolvedValueOnce(ok(''));
 
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent]),
-    );
+    await readAncestryGraph(SHA, 'HEAD', { timeout: 1234 });
 
-    expect(result).toBe(false);
+    expect(mockGitExec.mock.calls[0][1]).toMatchObject({ timeout: 1234 });
   });
 
-  it('returns false when target is not ancestor of any non-first parent', async () => {
-    // isAncestor(target, firstParent) → exit code 1 (not on mainline)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent) → exit code 1 (not on branch either)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent]),
+  it('returns null on git failure, so a failed read is not mistaken for an empty history', async () => {
+    mockGitExec.mockRejectedValueOnce(
+      new LineLoreError(LineLoreErrorCode.GIT_TIMEOUT, 'slow'),
     );
 
-    expect(result).toBe(false);
-  });
-
-  it('returns false on git command failure (fail-skip)', async () => {
-    // isAncestor throws error
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent]),
-    );
-
-    expect(result).toBe(false);
-  });
-
-  it('returns true when merge has fewer than 2 parents (degenerate)', async () => {
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent]),
-    );
-
-    expect(result).toBe(true);
-    expect(mockGitExec).not.toHaveBeenCalled();
+    expect(await readAncestryGraph(SHA, 'HEAD')).toBeNull();
   });
 });
 
@@ -268,189 +219,5 @@ describe('extractPRFromMergeMessage', () => {
 
   it('returns null for bare !N even with explicit gitlab platform', () => {
     expect(extractPRFromMergeMessage('breaking change!5', 'gitlab')).toBeNull();
-  });
-});
-
-describe('verifyMergeIntroducesCommit — octopus merge (3+ parents)', () => {
-  beforeEach(() => {
-    mockGitExec.mockReset();
-  });
-
-  const targetSha = 'target'.padEnd(40, '0');
-  const firstParent = 'first_parent'.padEnd(40, '0');
-  const secondParent = 'second_parent'.padEnd(40, '0');
-  const thirdParent = 'third_parent'.padEnd(40, '0');
-
-  function makeMerge(parents: string[]): AncestryResult {
-    return {
-      mergeCommitSha: 'merge'.padEnd(40, '0'),
-      parentShas: parents,
-      subject: 'Merge branches into main',
-    };
-  }
-
-  it('returns true when target is ancestor of third parent only', async () => {
-    // isAncestor(target, firstParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, thirdParent) → is ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent, thirdParent]),
-    );
-
-    expect(result).toBe(true);
-    expect(mockGitExec).toHaveBeenCalledTimes(3);
-  });
-
-  it('returns true and short-circuits when target is ancestor of second parent', async () => {
-    // isAncestor(target, firstParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent) → is ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent, thirdParent]),
-    );
-
-    expect(result).toBe(true);
-    // Third parent NOT checked — short-circuit
-    expect(mockGitExec).toHaveBeenCalledTimes(2);
-  });
-
-  it('returns false when target is on mainline (first parent)', async () => {
-    // isAncestor(target, firstParent) → is ancestor (on mainline)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent, thirdParent]),
-    );
-
-    expect(result).toBe(false);
-    // Branch parents NOT checked
-    expect(mockGitExec).toHaveBeenCalledTimes(1);
-  });
-
-  it('returns false when target is not ancestor of any branch parent', async () => {
-    // isAncestor(target, firstParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, secondParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // isAncestor(target, thirdParent) → not ancestor
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-
-    const result = await verifyMergeIntroducesCommit(
-      targetSha,
-      makeMerge([firstParent, secondParent, thirdParent]),
-    );
-
-    expect(result).toBe(false);
-    expect(mockGitExec).toHaveBeenCalledTimes(3);
-  });
-});
-
-describe('findMergeCommit — chained failure and warnings', () => {
-  beforeEach(() => {
-    mockGitExec.mockReset();
-  });
-
-  const commitSha = 'a'.repeat(40);
-  const m1 = 'b'.repeat(40);
-  const m2 = 'c'.repeat(40);
-  const m3 = 'd'.repeat(40);
-  const p1 = 'e'.repeat(40);
-  const p2 = 'f'.repeat(40);
-
-  function makeLine(sha: string): string {
-    return `${sha} ${p1} ${p2} Merge pull request #1 from feature`;
-  }
-
-  it('returns null and pushes warning when all candidates fail verification', async () => {
-    const warnings: string[] = [];
-    // git log --merges --first-parent returns 3 candidates
-    mockGitExec.mockResolvedValueOnce({
-      stdout: [makeLine(m1), makeLine(m2), makeLine(m3)].join('\n'),
-      stderr: '',
-      exitCode: 0,
-    });
-    // Each candidate: isAncestor(target, firstParent) throws → fail-skip (1 call per candidate)
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-
-    const result = await findMergeCommit(commitSha, { warnings });
-
-    expect(result).toBeNull();
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/all 3 merge candidate.*failed verification/);
-  });
-
-  it('returns second candidate and emits no warning when first fails but second passes', async () => {
-    const warnings: string[] = [];
-    // git log --merges --first-parent returns 2 candidates
-    mockGitExec.mockResolvedValueOnce({
-      stdout: [makeLine(m1), makeLine(m2)].join('\n'),
-      stderr: '',
-      exitCode: 0,
-    });
-    // First candidate: isAncestor(target, firstParent=p1) throws → fail-skip
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-    // Second candidate: isAncestor(target, firstParent=p1) → not ancestor (exit code 1)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 });
-    // Second candidate: isAncestor(target, secondParent=p2) → is ancestor (exit code 0)
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    const result = await findMergeCommit(commitSha, { warnings });
-
-    expect(result).not.toBeNull();
-    expect(result!.mergeCommitSha).toBe(m2);
-    expect(warnings).toHaveLength(0);
-  });
-
-  it('emits warnings from both first-parent and fallback paths independently', async () => {
-    const warnings: string[] = [];
-    // First-parent: 1 candidate, isAncestor throws → fail-skip
-    mockGitExec.mockResolvedValueOnce({
-      stdout: makeLine(m1),
-      stderr: '',
-      exitCode: 0,
-    });
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-
-    // Fallback: 1 candidate, isAncestor throws → fail-skip
-    mockGitExec.mockResolvedValueOnce({
-      stdout: makeLine(m2),
-      stderr: '',
-      exitCode: 0,
-    });
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-
-    const result = await findMergeCommit(commitSha, { warnings });
-
-    expect(result).toBeNull();
-    expect(warnings).toHaveLength(2);
-    expect(warnings[0]).toMatch(/all 1 merge candidate.*failed verification/);
-    expect(warnings[1]).toMatch(/all 1 merge candidate.*failed verification/);
-  });
-
-  it('does not crash when warnings array is not provided', async () => {
-    // git log --merges --first-parent returns 1 candidate, isAncestor throws → fail-skip
-    mockGitExec.mockResolvedValueOnce({
-      stdout: makeLine(m1),
-      stderr: '',
-      exitCode: 0,
-    });
-    mockGitExec.mockRejectedValueOnce(new Error('git failed'));
-    // fallback: empty
-    mockGitExec.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
-
-    // No warnings in options — should not crash
-    const result = await findMergeCommit(commitSha);
-    expect(result).toBeNull();
   });
 });

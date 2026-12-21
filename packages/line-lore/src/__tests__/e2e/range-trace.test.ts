@@ -10,7 +10,8 @@ import {
 } from '../helpers/mock-platform.js';
 import { RepoBuilder } from '../helpers/repo-builder.js';
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -46,7 +47,7 @@ describe('E9: Range trace deduplication', { timeout: 30000 }, () => {
   let repo: RepoBuilder;
   let originalCwd: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let findMergeCommitsSpy: any;
+  let readAncestryGraphSpy: any;
 
   beforeEach(async () => {
     repo = await RepoBuilder.create();
@@ -54,7 +55,7 @@ describe('E9: Range trace deduplication', { timeout: 30000 }, () => {
     originalCwd = process.cwd();
     process.chdir(repo.path);
     vi.clearAllMocks();
-    findMergeCommitsSpy = vi.spyOn(ancestryModule, 'findMergeCommits');
+    readAncestryGraphSpy = vi.spyOn(ancestryModule, 'readAncestryGraph');
   });
 
   afterEach(async () => {
@@ -166,9 +167,9 @@ describe('E9: Range trace deduplication', { timeout: 30000 }, () => {
     const uniqueShas = new Set(commitNodes.map((n) => n.sha));
     expect(uniqueShas.size).toBeGreaterThanOrEqual(2);
 
-    // Verify inflight dedup: findMergeCommits should be called at most once
+    // Verify inflight dedup: readAncestryGraph should be called at most once
     // per unique SHA (2 SHAs), not once per blame line (20 lines).
-    expect(findMergeCommitsSpy).toHaveBeenCalledTimes(uniqueShas.size);
+    expect(readAncestryGraphSpy).toHaveBeenCalledTimes(uniqueShas.size);
   });
 
   it('range within a single commit produces only one commit node', async () => {

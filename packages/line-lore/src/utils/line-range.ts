@@ -1,4 +1,4 @@
-import { LineLoreError, LineLoreErrorCode } from '../errors.js';
+import { LineLoreError, LineLoreErrorCode } from '../errors/index.js';
 import type { LineRange } from '../types/index.js';
 
 export function parseLineRange(input: string): LineRange {

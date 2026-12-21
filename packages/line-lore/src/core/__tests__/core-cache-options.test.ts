@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isAstAvailable } from '@/ast/index.js';
-import { gitExec } from '@/git/executor.js';
+import { gitExec } from '@/git/executor/executor.js';
 import { detectPlatformAdapter } from '@/platform/index.js';
 import type { PRInfo, PlatformAdapter } from '@/types/index.js';
 
@@ -16,18 +16,19 @@ import { resetPRCache } from '../pr-lookup/pr-lookup.js';
 
 const mockStore = new Map<string, unknown>();
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
-vi.mock('@/git/health.js', () => ({
+vi.mock('@/git/health/health.js', () => ({
   checkCloneStatus: vi
     .fn()
     .mockResolvedValue({ partialClone: false, shallow: false }),
   checkGitHealth: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -89,7 +90,6 @@ const mockFindPatchIdMatch = findPatchIdMatch as ReturnType<typeof vi.fn>;
 const COMMIT_SHA = 'aaaa1111111111111111111111111111111111aa';
 const MERGE_SHA = 'bbbb2222222222222222222222222222222222bb';
 const PARENT1 = 'cccc3333333333333333333333333333333333cc';
-const PARENT2 = 'dddd4444444444444444444444444444444444dd';
 
 /**
  * Build a minimal git blame --porcelain block for one line.
@@ -184,21 +184,19 @@ describe('trace() — noCache option', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // branch detection (rev-parse --abbrev-ref HEAD)
-    mockGitExec.mockResolvedValueOnce(gitOk('main'));
-    // findMergeCommit (first-parent) — finds merge commit
+    // readCommitFacts — human-committed subject, so no L1 confirmation
     mockGitExec.mockResolvedValueOnce(
-      gitOk(
-        `${MERGE_SHA} ${PARENT1} ${PARENT2} Merge pull request #42 from feature/branch\n`,
-      ),
+      gitOk(`${PARENT1}\x1fwork in progress\x1fDev\x1fdev@example.com`),
     );
-    // isAncestor(target, firstParent) → not ancestor
+    // chooseBaseRef — not an ancestor of the remote HEAD (exit code 1) → HEAD
     mockGitExec.mockResolvedValueOnce(
       Promise.resolve({ stdout: '', stderr: '', exitCode: 1 }),
     );
-    // isAncestor(target, secondParent) → is ancestor
+    // readAncestryGraph — one merge whose second parent is the blamed commit
     mockGitExec.mockResolvedValueOnce(
-      Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
+      gitOk(
+        `${MERGE_SHA}\x1f${PARENT1} ${COMMIT_SHA}\x1fMerge pull request #42 from feature/branch\n`,
+      ),
     );
 
     const result = await trace({ file: 'src/foo.ts', line: 1, noCache: true });
@@ -221,8 +219,6 @@ describe('trace() — noCache option', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // branch detection (rev-parse --abbrev-ref HEAD)
-    mockGitExec.mockResolvedValueOnce(gitOk('main'));
     mockGitExec.mockResolvedValueOnce(gitEmpty());
 
     await trace({ file: 'src/foo.ts', line: 1, noCache: true });

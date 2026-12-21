@@ -9,8 +9,8 @@ GitHub 및 GitHub Enterprise용 `PlatformAdapter`를 구현하여 `gh` CLI와 RE
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 |
-| `github-adapter.ts` | github.com용 `GitHubAdapter` |
-| `github-enterprise-adapter.ts` | GHE 인스턴스용 `GitHubEnterpriseAdapter` |
+| `github-adapter/` | github.com용 `GitHubAdapter` |
+| `github-enterprise-adapter/` | GHE 인스턴스용 `GitHubEnterpriseAdapter` |
 
 ## Conventions
 

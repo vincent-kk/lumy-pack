@@ -9,8 +9,8 @@
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 |
-| `formats.ts` | picocolors를 사용한 사람 읽기용 포맷팅 |
-| `normalizer.ts` | `NormalizedResponse` 생성 헬퍼 |
+| `formats/` | picocolors를 사용한 사람 읽기용 포맷팅 |
+| `normalizer/` | `NormalizedResponse` 생성 헬퍼 |
 
 ## Conventions
 

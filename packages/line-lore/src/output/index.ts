@@ -1,6 +1,6 @@
-export { formatHuman, formatJson, formatLlm, formatQuiet } from './formats.js';
+export { formatHuman, formatJson, formatLlm, formatQuiet } from './formats/index.js';
 export {
   createErrorResponse,
   createPartialResponse,
   createSuccessResponse,
-} from './normalizer.js';
+} from './normalizer/index.js';

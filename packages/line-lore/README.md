@@ -128,20 +128,27 @@ Strategy 2 — Platform API ──────────── cost: 1 HTTP re
   │ Filter: merged PRs only (mergedAt != null)
   │ found? → return PRInfo
   ▼
-Strategy 3 — Ancestry-path + Message ─ cost: 1-2 git-log traversals
-  │ Search verified merge candidates:
-  │   • first-parent ancestry path first
-  │   • full ancestry path second
-  │ Parse merge subject with 3 regex patterns:
-  │   • /Merge pull request #(\d+)/  — GitHub merge commit
-  │   • /\(#(\d+)\)\s*$/             — Squash merge convention
-  │   • /See merge request ...!(\d+)$/ — GitLab merge commit
-  │ If message has no PR number and API is available:
-  │   query the merge commit SHA directly
+Strategy 3 — Local rules (L3g) ─────── cost: 1-4 git processes
+  │ Read the commit's parents, subject, committer (1 git log)
+  │ L1   subject ends with (#N) and committer is GitHub <noreply@github.com>
+  │      → N (exact); stop here
+  │ Base: refs/remotes/<remote>/HEAD if it contains the commit, else HEAD
+  │ One `git log --ancestry-path <sha>..<base>` → in-memory graph:
+  │ L1m  subject is "Merge pull request #N from <owner>/…"
+  │      → N (owner must match the remote owner when the commit is off
+  │        the base's first-parent chain)
+  │ L2r-o commit off the chain → walk from the merge that brought it in
+  │      down to the innermost merge; inner "from <owner>/" merges of
+  │      another owner are refused; numbered via
+  │        /Merge pull request #(\d+)/, /\(#(\d+)\)\s*$/,
+  │        /See merge request ...!(\d+)$/, /Merged PR (\d+):/
+  │      unnumbered merges: ask the API for the merge commit (max 10)
+  │ Fallback: unconfirmed (#N) → refused own number → innermost
+  │      refused number (heuristic)
   │ found? → return PRInfo
   ▼
 Strategy 4 — Patch-ID matching ─────── cost: streaming 500+ commits
-  │ Compute target: git diff sha^..sha | git patch-id --stable
+  │ Compute target: git show --root --format= -m --first-parent sha | git patch-id --stable
   │ Batch scan:     git log -500 -p HEAD | git patch-id --stable
   │                 (--deep mode: 2000 commits)
   │ Find candidate with same patch-id but different SHA
@@ -150,7 +157,7 @@ Strategy 4 — Patch-ID matching ─────── cost: streaming 500+ comm
 All failed → null
 ```
 
-**Why this order?** Direct API lookup is the strongest Level 2 signal, so it runs before local ancestry heuristics. Verified ancestry is still cheaper than patch-id scanning and resolves most merge-based workflows without diff streaming.
+**Why this order?** Direct API lookup is the strongest Level 2 signal, so it runs before local ancestry heuristics. Local rules are still cheaper than patch-id scanning and resolve most merge-based workflows without diff streaming. At Level 2, when several merged PRs contain a commit, the earliest-merged PR is returned, whatever branch is checked out; without the API, the local rules return the PR on the `refs/remotes/<remote>/HEAD` chain, which can differ.
 
 **Patch-ID explained**: `git patch-id --stable` generates a content-based hash from a commit's diff, ignoring all metadata (author, date, message). When a commit is rebased, its SHA changes but the patch-id stays the same — enabling deterministic matching of rebased commits.
 
@@ -198,7 +205,7 @@ interface TraceNode {
 | `blame-CMw` | 1 | Found via `git blame -C -C -M -w` |
 | `ast-signature` | 1-B | Found via AST structural comparison |
 | `message-parse` | 3 | PR number extracted from merge commit message (e.g., `Merge pull request #42`) |
-| `ancestry-path` | 3 | Found via `git log --ancestry-path --merges` |
+| `ancestry-path` | 3 | Found via the merge chain of `git log --ancestry-path` |
 | `patch-id` | 3 | Matched via `git patch-id` (rebase detection) |
 | `api` | 4 | Found via GitHub/GitLab REST API |
 | `issue-link` | 4+ | Found via PR-to-issue link in API |
@@ -207,9 +214,9 @@ interface TraceNode {
 
 | Level | Meaning |
 |-------|---------|
-| `exact` | Deterministic match (blame, API lookup) |
-| `structural` | AST structure matches but not byte-identical |
-| `heuristic` | Best-effort match (message parsing, patch-id) |
+| `exact` | Deterministic match (blame, API lookup, GitHub-committed `(#N)` squash commit, `Merge pull request` subject on the base's first-parent chain) |
+| `structural` | Structural inference: AST structure match, or the innermost merge that brought the commit in |
+| `heuristic` | Best-effort match (outer merge, unconfirmed `(#N)`, owner-refused number, patch-id) |
 
 ### Output examples
 
@@ -343,7 +350,19 @@ gh auth login --hostname git.corp.com
 - GitLab.com
 - GitLab Self-Hosted
 
-Platform is auto-detected from your git remote URL. For unknown hosts, default branch detection falls back to the local `origin/HEAD` symbolic ref.
+Platform is auto-detected from your git remote URL (`https://`, `ssh://`, and scp-style `user@host:owner/repo`). User names, passwords, tokens, and ports in the URL are never kept; URLs containing `?` or `#` are rejected. Detection order:
+
+1. `github.com` → GitHub, `gitlab.com` → GitLab (case-insensitive).
+2. Git config `line-lore.<host>.platform`, one of `github`, `github-enterprise`, `gitlab`, `gitlab-self-hosted`. Write the host in lowercase; git matches this part case-sensitively.
+3. A host label starting with `gitlab` (for example `gitlab.example.com`) → GitLab self-hosted.
+4. Any other host → GitHub Enterprise.
+
+```bash
+# A self-hosted GitLab whose host name does not contain "gitlab"
+git config --global line-lore.code.example.com.platform gitlab-self-hosted
+```
+
+No `gh` or `glab` process runs before the platform is decided. When the API gives no PR URL (for example at Level 1), line-lore builds it from the remote: `https://<host>/<owner>/<repo>/pull/<n>`, or `/-/merge_requests/<n>` for GitLab.
 
 ## Programmatic API Reference
 
@@ -429,6 +448,7 @@ Traverse the PR/issue relationship graph. Requires Level 2 (authenticated CLI).
 | `number` | `number` | yes | — | PR or issue number |
 | `depth` | `number` | no | `2` | Traversal depth |
 | `remote` | `string` | no | `'origin'` | Git remote name |
+| `cwd` | `string` | no | process working directory | Repository directory used for platform detection and every git/gh call |
 
 **Returns (`GraphResult`):**
 
