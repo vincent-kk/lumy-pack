@@ -128,20 +128,24 @@ Strategy 2 — 플랫폼 API ────────────── 비용: 
   │ 필터: 병합된 PR만 (mergedAt != null)
   │ 성공? → PRInfo 반환
   ▼
-Strategy 3 — Ancestry-path + 메시지 ── 비용: git log 1~2회
-  │ 검증된 merge candidate 검색:
-  │   • first-parent ancestry path 우선
-  │   • full ancestry path 보조
-  │ 병합 커밋 제목을 3가지 정규식으로 파싱:
-  │   • /Merge pull request #(\d+)/  — GitHub 병합 커밋
-  │   • /\(#(\d+)\)\s*$/             — Squash 병합 관례
-  │   • /See merge request ...!(\d+)$/ — GitLab 병합 커밋
-  │ 메시지에 PR 번호가 없고 adapter가 있으면:
-  │   merge commit SHA를 API로 직접 조회
+Strategy 3 — 로컬 규칙 (L3g) ────────── 비용: git 프로세스 1~4개
+  │ 커밋의 부모, 제목, 커미터를 읽음 (git log 1회)
+  │ L1   제목이 (#N)으로 끝나고 커미터가 GitHub <noreply@github.com>
+  │      → N (exact), 여기서 끝
+  │ 기준: 커밋을 담은 refs/remotes/<remote>/HEAD, 없으면 HEAD
+  │ `git log --ancestry-path <sha>..<기준>` 1회 → 메모리 그래프:
+  │ L1m  제목이 "Merge pull request #N from <owner>/…"
+  │      → N (커밋이 기준의 첫 부모 사슬 밖이면 원격 소유자와 같아야 함)
+  │ L2r-o 사슬 밖 커밋 → 들여온 병합에서 가장 안쪽 병합까지 내려감.
+  │      다른 소유자의 안쪽 "from <owner>/" 병합은 거부.
+  │      번호는 /Merge pull request #(\d+)/, /\(#(\d+)\)\s*$/,
+  │        /See merge request ...!(\d+)$/, /Merged PR (\d+):/ 로 읽음
+  │      번호 없는 병합은 병합 커밋을 API로 조회 (최대 10회)
+  │ 대체: 확인되지 않은 (#N) → 거부된 자기 번호 → 가장 안쪽 거부 번호 (heuristic)
   │ 성공? → PRInfo 반환
   ▼
 Strategy 4 — Patch-ID 매칭 ─────────── 비용: 500개+ 커밋 스트리밍
-  │ 대상 계산: git diff sha^..sha | git patch-id --stable
+  │ 대상 계산: git show --format= -m --first-parent sha | git patch-id --stable
   │ 일괄 스캔: git log -500 -p HEAD | git patch-id --stable
   │            (--deep 모드: 2000개 커밋)
   │ 동일 patch-id + 다른 SHA인 후보 탐색
@@ -150,7 +154,7 @@ Strategy 4 — Patch-ID 매칭 ─────────── 비용: 500개+
 모두 실패 → null
 ```
 
-**왜 이 순서인가?** 직접 API 조회는 Level 2에서 가장 강한 신호이므로 로컬 ancestry 휴리스틱보다 먼저 실행합니다. 검증된 ancestry 탐색은 여전히 patch-id 스캔보다 저렴하며, 대부분의 merge 기반 워크플로를 diff 스트리밍 없이 해결합니다.
+**왜 이 순서인가?** 직접 API 조회는 Level 2에서 가장 강한 신호이므로 로컬 ancestry 휴리스틱보다 먼저 실행합니다. 로컬 규칙은 여전히 patch-id 스캔보다 저렴하며, 대부분의 merge 기반 워크플로를 diff 스트리밍 없이 해결합니다. 한 커밋을 담은 병합된 PR이 여럿이면, 체크아웃한 브랜치와 상관없이 가장 먼저 병합된 PR을 돌려줍니다.
 
 **Patch-ID란?** `git patch-id --stable`은 커밋의 diff에서 모든 메타데이터(작성자, 날짜, 메시지)를 제외하고 콘텐츠 기반 해시를 생성합니다. 커밋이 rebase되면 SHA는 변경되지만 patch-id는 동일하게 유지되므로, rebase된 커밋을 결정론적으로 매칭할 수 있습니다.
 
@@ -198,7 +202,7 @@ interface TraceNode {
 | `blame-CMw` | 1 | `git blame -C -C -M -w`로 발견 |
 | `ast-signature` | 1-B | AST 구조 비교로 발견 |
 | `message-parse` | 3 | 병합 커밋 메시지에서 PR 번호 추출 (예: `Merge pull request #42`) |
-| `ancestry-path` | 3 | `git log --ancestry-path --merges`로 발견 |
+| `ancestry-path` | 3 | `git log --ancestry-path`의 병합 사슬로 발견 |
 | `patch-id` | 3 | `git patch-id`로 매칭 (리베이스 감지) |
 | `api` | 4 | GitHub/GitLab REST API로 발견 |
 | `issue-link` | 4+ | API의 PR-to-issue 링크로 발견 |
@@ -207,9 +211,9 @@ interface TraceNode {
 
 | 수준 | 의미 |
 |------|------|
-| `exact` | 결정론적 매칭 (blame, API 조회) |
-| `structural` | AST 구조 일치하지만 바이트 단위로는 다름 |
-| `heuristic` | 최선의 추정 (메시지 파싱, patch-id) |
+| `exact` | 결정론적 매칭 (blame, API 조회, GitHub이 커밋한 `(#N)` 스쿼시 커밋, 기준의 첫 부모 사슬 위의 `Merge pull request` 제목) |
+| `structural` | 구조적 추론: AST 구조 일치, 또는 커밋을 들여온 가장 안쪽 병합 |
+| `heuristic` | 최선의 추정 (바깥 병합, 확인되지 않은 `(#N)`, 소유자 확인에서 거부된 번호, patch-id) |
 
 ### 출력 예시
 
@@ -343,7 +347,19 @@ gh auth login --hostname git.corp.com
 - GitLab.com
 - GitLab Self-Hosted
 
-플랫폼은 git remote URL에서 자동 감지됩니다. 알 수 없는 호스트의 경우, 기본 브랜치 감지는 로컬 `origin/HEAD` symbolic ref를 사용합니다.
+플랫폼은 git remote URL(`https://`, `ssh://`, scp 형식 `user@host:owner/repo`)에서 자동 감지됩니다. URL의 사용자 이름, 비밀번호, 토큰, 포트는 저장하지 않고, `?`나 `#`이 든 URL은 거부합니다. 판별 순서는 다음과 같습니다.
+
+1. `github.com` → GitHub, `gitlab.com` → GitLab (대소문자 무시).
+2. git 설정 `line-lore.<host>.platform`: `github`, `github-enterprise`, `gitlab`, `gitlab-self-hosted` 중 하나. git은 이 부분을 대소문자를 가려 맞추므로 호스트는 소문자로 씁니다.
+3. 호스트의 라벨 하나가 `gitlab`으로 시작하면(예: `gitlab.example.com`) GitLab self-hosted.
+4. 그 밖의 호스트는 GitHub Enterprise.
+
+```bash
+# 호스트 이름에 "gitlab"이 없는 자체 호스팅 GitLab
+git config --global line-lore.code.example.com.platform gitlab-self-hosted
+```
+
+플랫폼이 정해지기 전에는 `gh`나 `glab`을 실행하지 않습니다. API가 PR 주소를 주지 않으면(Level 0, 1) 원격 정보로 주소를 만듭니다: `https://<host>/<owner>/<repo>/pull/<n>`, GitLab은 `/-/merge_requests/<n>`.
 
 ## 프로그래밍 API 참조
 
@@ -429,6 +445,7 @@ PR/issue 관계 그래프를 순회합니다. Level 2 (인증된 CLI)가 필요�
 | `number` | `number` | 예 | — | PR 또는 issue 번호 |
 | `depth` | `number` | 아니오 | `2` | 순회 깊이 |
 | `remote` | `string` | 아니오 | `'origin'` | Git 원격 이름 |
+| `cwd` | `string` | 아니오 | 프로세스 작업 폴더 | 플랫폼 판별과 모든 git·gh 호출에 쓰는 저장소 폴더 |
 
 **반환값 (`GraphResult`):**
 
