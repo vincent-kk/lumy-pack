@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildPullRequestUrl } from '../pr-url.js';
+import { buildPullRequestUrl } from '../pr-url/index.js';
 
 describe('buildPullRequestUrl', () => {
   it('regression A2: builds a GitHub pull request URL', () => {

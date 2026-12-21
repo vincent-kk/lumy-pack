@@ -18,4 +18,6 @@ export interface CachedPRInfo {
   resolvedVia?: string;
   /** Confidence of the answer — absent in entries written before confidence was stored */
   confidence?: string;
+  /** The number comes from a merge the owner check refused — absent when it did not */
+  refusedByOwnerCheck?: boolean;
 }

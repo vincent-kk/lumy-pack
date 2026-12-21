@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 
-import { detectPlatform, parseRemoteUrl } from '../remote.js';
+import { detectPlatform, parseRemoteUrl } from '../remote/index.js';
 
 describe('parseRemoteUrl', () => {
   it('parses HTTPS GitHub URL', () => {

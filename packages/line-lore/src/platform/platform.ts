@@ -1,5 +1,4 @@
-import { gitExec } from '../git/executor.js';
-import { getRemoteInfo } from '../git/remote.js';
+import { gitExec, getRemoteInfo } from '../git/index.js';
 import type {
   PlatformAdapter,
   PlatformType,

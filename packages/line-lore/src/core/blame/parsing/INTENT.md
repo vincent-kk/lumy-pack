@@ -9,7 +9,7 @@
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 |
-| `blame-parser.ts` | 라인별 상태 머신 파서 `parsePorcelainOutput()` |
+| `blame-parser/` | 라인별 상태 머신 파서 `parsePorcelainOutput()` |
 
 ## Conventions
 

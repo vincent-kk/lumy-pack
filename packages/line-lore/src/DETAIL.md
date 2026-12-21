@@ -12,7 +12,7 @@
 
 - `trace(options: TraceOptions): Promise<TraceFullResult>` — 메인 파이프라인 진입점
   - 파일의 실제 경로(`realpath`)가 속한 저장소 뿌리를 `git rev-parse --show-toplevel`로 찾아 그곳에서 git을 실행한다. 찾지 못하면 입력 `file`·`cwd`를 그대로 쓴다
-  - PR 노드의 `prUrl`은 플랫폼 API가 준 주소이고, API가 주지 않았으면 원격 정보로 만든 주소(`buildPullRequestUrl`)다
+  - PR 노드의 `prUrl`은 플랫폼 API가 준 주소이고, API가 주지 않았으면 원격 정보로 만든 주소(`buildPullRequestUrl`)다. 소유자 확인에서 거부된 번호에는 만들지 않는다
   - 한 커밋에 병합된 PR이 여럿이면 Level 2(API)는 가장 먼저 병합된 PR을 고른다. 체크아웃한 브랜치는 보지 않는다. API가 없으면 로컬 규칙이 `refs/remotes/<remote>/HEAD` 사슬의 PR을 고르므로 답이 다를 수 있다
 - `health(): Promise<HealthReport>` — 시스템 기능 확인
 - `clearCache(): Promise<void>` — 모든 캐시 데이터 제거

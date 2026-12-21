@@ -3,16 +3,16 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RepoBuilder } from '../../__tests__/helpers/repo-builder.js';
-import * as executor from '../../git/executor.js';
-import { GitHubAdapter } from '../github/github-adapter.js';
-import { GitHubEnterpriseAdapter } from '../github/github-enterprise-adapter.js';
-import { GitLabAdapter } from '../gitlab/gitlab-adapter.js';
-import { GitLabSelfHostedAdapter } from '../gitlab/gitlab-self-hosted-adapter.js';
+import * as executor from '../../git/executor/index.js';
+import { GitHubAdapter } from '../github/github-adapter/index.js';
+import { GitHubEnterpriseAdapter } from '../github/github-enterprise-adapter/index.js';
+import { GitLabAdapter } from '../gitlab/gitlab-adapter/index.js';
+import { GitLabSelfHostedAdapter } from '../gitlab/gitlab-self-hosted-adapter/index.js';
 import { createAdapter, detectPlatformAdapter } from '../platform.js';
 import { RequestScheduler } from '../scheduler/request-scheduler.js';
 
-vi.mock('../../git/executor.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../git/executor.js')>();
+vi.mock('../../git/executor/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../git/executor/index.js')>();
   return {
     ...actual,
     gitExec: vi.fn(actual.gitExec),
@@ -74,8 +74,8 @@ describe('detectPlatformAdapter regressions', () => {
   it('regression D3: a failing git config read keeps the name-based platform', async () => {
     const repo = await repoWithRemote('git@git.corp.example:o/r');
     const actual = await vi.importActual<
-      typeof import('../../git/executor.js')
-    >('../../git/executor.js');
+      typeof import('../../git/executor/index.js')
+    >('../../git/executor/index.js');
     vi.mocked(executor.gitExec)
       .mockImplementationOnce(actual.gitExec)
       .mockRejectedValueOnce(new Error('config read failed'));

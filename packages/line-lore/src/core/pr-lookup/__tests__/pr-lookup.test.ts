@@ -1,20 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
-import { gitExec } from '@/git/executor.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
+import { gitExec } from '@/git/executor/executor.js';
 import { findPatchIdMatch } from '@/core/patch-id/index.js';
 import type { CachedPRInfo, PRInfo, PlatformAdapter } from '@/types/index.js';
 
 import { lookupPR, resetPRCache } from '../pr-lookup.js';
 
 const mockStore = new Map<string, unknown>();
+/** Namespace passed to each `ShardedCache` the code under test constructs. */
+const cacheNamespaces: string[] = [];
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
 vi.mock('@/cache/sharded-cache.js', () => ({
   ShardedCache: class {
+    constructor(namespace: string) {
+      cacheNamespaces.push(namespace);
+    }
     get(key: string) {
       return Promise.resolve(mockStore.get(key) ?? null);
     }
@@ -681,6 +686,74 @@ describe('lookupPR', () => {
       expect(unknownOwner!.confidence).toBe('structural');
     });
 
+    it('confirms an inner merge the owner check would refuse through the adapter (fork PR into develop)', async () => {
+      const commitSha = 'a'.repeat(40);
+      const outer = 'b'.repeat(40);
+      const inner = 'c'.repeat(40);
+      const base = 'd'.repeat(40);
+      const forkPR: PRInfo = {
+        number: 12,
+        title: 'Fork feature',
+        author: 'alice',
+        url: 'https://github.com/acme/app/pull/12',
+        mergeCommit: inner,
+        baseBranch: 'develop',
+        mergedAt: new Date().toISOString(),
+      };
+      const adapter = createMockAdapter(null);
+      (adapter.getPRForCommit as ReturnType<typeof vi.fn>).mockImplementation(
+        async (sha: string) => (sha === inner ? forkPR : null),
+      );
+      mockLocalGit({
+        graph:
+          graphLine(outer, [base, inner], 'Merge pull request #50 from acme/develop') +
+          graphLine(inner, [base, commitSha], 'Merge pull request #12 from alice/feature'),
+      });
+      const repoId = { host: 'github.com', owner: 'acme', repo: 'app' };
+
+      const confirmed = await lookupPR(commitSha, adapter, { repoId });
+      mockStore.clear();
+      const unconfirmed = await lookupPR(commitSha, createMockAdapter(null), { repoId });
+
+      expect(confirmed!.number).toBe(12);
+      expect(confirmed!.confidence).toBe('exact');
+      expect(confirmed!.resolvedVia).toBe('ancestry');
+      expect(unconfirmed!.number).toBe(50);
+      expect(unconfirmed!.confidence).toBe('heuristic');
+    });
+
+    it('marks a commit that is itself a refused foreign-owner merge unless the adapter confirms it', async () => {
+      const commitSha = 'a'.repeat(40);
+      const outer = 'b'.repeat(40);
+      const base = 'd'.repeat(40);
+      const subject = 'Merge pull request #7 from contrib/feature';
+      mockLocalGit({
+        facts: commitFacts(subject, 'GitHub', 'noreply@github.com'),
+        graph: graphLine(outer, [base, commitSha], "Merge branch 'upstream' into main"),
+      });
+      const repoId = { host: 'github.com', owner: 'acme', repo: 'app' };
+      const ownPR: PRInfo = {
+        number: 7,
+        title: 'Feature',
+        author: 'dev',
+        url: 'https://github.com/acme/app/pull/7',
+        mergeCommit: commitSha,
+        baseBranch: 'main',
+        mergedAt: new Date().toISOString(),
+      };
+
+      const refused = await lookupPR(commitSha, null, { repoId });
+      mockStore.clear();
+      const confirmed = await lookupPR(commitSha, createMockAdapter(ownPR), { repoId });
+
+      expect(refused!.number).toBe(7);
+      expect(refused!.confidence).toBe('heuristic');
+      expect(refused!.refusedByOwnerCheck).toBe(true);
+      expect(confirmed!.number).toBe(7);
+      expect(confirmed!.confidence).toBe('exact');
+      expect(confirmed!.refusedByOwnerCheck).toBeUndefined();
+    });
+
     it('reads the base from the configured remote', async () => {
       const commitSha = 'a'.repeat(40);
       mockLocalGit();
@@ -694,6 +767,23 @@ describe('lookupPR', () => {
         ['merge-base', '--is-ancestor', commitSha, 'refs/remotes/upstream/HEAD'],
         expect.anything(),
       );
+    });
+  });
+
+  describe('cache namespace', () => {
+    it('builds its cache under pr-v2 on the noCache path and the registry path', async () => {
+      const commitSha = 'a'.repeat(40);
+      mockLocalGit();
+
+      cacheNamespaces.length = 0;
+      await lookupPR(commitSha, null, { noCache: true, skipPatchIdScan: true });
+      const noCachePath = [...cacheNamespaces];
+      cacheNamespaces.length = 0;
+      await lookupPR(commitSha, null, { cacheOnly: true });
+      const registryPath = [...cacheNamespaces];
+
+      expect(noCachePath).toEqual(['pr-v2']);
+      expect(registryPath).toEqual(['pr-v2']);
     });
   });
 
@@ -723,6 +813,26 @@ describe('lookupPR', () => {
 
       expect(api!.confidence).toBe('exact');
       expect(msg!.confidence).toBe('heuristic');
+    });
+
+    it('keeps the owner-check refusal of an answer through the cache', async () => {
+      const commitSha = 'a'.repeat(40);
+      const outer = 'b'.repeat(40);
+      const inner = 'c'.repeat(40);
+      const base = 'd'.repeat(40);
+      mockLocalGit({
+        graph:
+          graphLine(outer, [base, inner], "Merge branch 'main' of origin") +
+          graphLine(inner, [base, commitSha], 'Merge pull request #7 from contrib/feature'),
+      });
+      const repoId = { host: 'github.com', owner: 'acme', repo: 'app' };
+
+      const fresh = await lookupPR(commitSha, null, { repoId });
+      const cached = await lookupPR(commitSha, null, { repoId, cacheOnly: true });
+
+      expect(fresh!.refusedByOwnerCheck).toBe(true);
+      expect((mockStore.get(commitSha) as CachedPRInfo).refusedByOwnerCheck).toBe(true);
+      expect(cached!.refusedByOwnerCheck).toBe(true);
     });
 
     it('keeps a stored confidence', async () => {

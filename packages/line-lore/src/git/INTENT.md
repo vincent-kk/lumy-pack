@@ -9,10 +9,10 @@ Git CLI 상호작용을 캡슐화한다. 명령 실행, 리모트 URL 파싱, Gi
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 |
-| `executor.ts` | execa 래퍼 `gitExec()`, 파이프 `gitPipe()`, 범용 CLI `shellExec()` |
-| `remote.ts` | 리모트 URL 파싱 (주소 형식, scp 형식) 및 호스트 이름 규칙 |
-| `health.ts` | Git 버전 확인 및 기능 지원 감지 |
-| `commit-diff.ts` | 커밋 하나의 첫 부모 기준 diff 인자(루트 커밋 포함) |
+| `executor/` | execa 래퍼 `gitExec()`, 파이프 `gitPipe()`, 범용 CLI `shellExec()` |
+| `remote/` | 리모트 URL 파싱 (주소 형식, scp 형식) 및 호스트 이름 규칙 |
+| `health/` | Git 버전 확인 및 기능 지원 감지 |
+| `commit-diff/` | 커밋 하나의 첫 부모 기준 diff 인자(루트 커밋 포함) |
 
 ## Conventions
 
@@ -33,4 +33,4 @@ Git CLI 상호작용을 캡슐화한다. 명령 실행, 리모트 URL 파싱, Gi
 
 ### Never do
 
-- `executor.ts` 외부에서 `execa(...)` 직접 호출
+- `executor/` 외부에서 `execa(...)` 직접 호출

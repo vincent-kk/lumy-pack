@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GitHubAdapter } from '../github/github-adapter.js';
-import { GitHubEnterpriseAdapter } from '../github/github-enterprise-adapter.js';
-import { GitLabAdapter } from '../gitlab/gitlab-adapter.js';
-import { GitLabSelfHostedAdapter } from '../gitlab/gitlab-self-hosted-adapter.js';
+import { GitHubAdapter } from '../github/github-adapter/index.js';
+import { GitHubEnterpriseAdapter } from '../github/github-enterprise-adapter/index.js';
+import { GitLabAdapter } from '../gitlab/gitlab-adapter/index.js';
+import { GitLabSelfHostedAdapter } from '../gitlab/gitlab-self-hosted-adapter/index.js';
 
-vi.mock('../../git/executor.js', () => ({
+vi.mock('../../git/executor/index.js', () => ({
   shellExec: vi.fn(),
 }));
 
 async function getShellExecMock() {
-  const { shellExec } = await import('../../git/executor.js');
+  const { shellExec } = await import('../../git/executor/index.js');
   return shellExec as ReturnType<typeof vi.fn>;
 }
 

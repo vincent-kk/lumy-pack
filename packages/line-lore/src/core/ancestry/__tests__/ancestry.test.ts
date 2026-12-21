@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
-import { gitExec } from '@/git/executor.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
+import { gitExec } from '@/git/executor/executor.js';
 
 import {
   DEFAULT_ANCESTRY_TIMEOUT,
@@ -12,7 +12,7 @@ import {
   readCommitFacts,
 } from '../ancestry.js';
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
@@ -42,6 +42,7 @@ describe('readCommitFacts', () => {
     expect(mockGitExec.mock.calls[0][0]).toEqual([
       'log',
       '-1',
+      '--no-show-signature',
       '--format=%P%x1f%s%x1f%cn%x1f%ce',
       SHA,
     ]);
@@ -140,7 +141,12 @@ describe('readAncestryGraph', () => {
     expect(graph?.get('m1')).toEqual({ parents: [], subject: 'root-ish' });
     expect(mockGitExec).toHaveBeenCalledTimes(1);
     expect(mockGitExec).toHaveBeenCalledWith(
-      ['log', '--ancestry-path', '--format=%H%x1f%P%x1f%s', `${SHA}..HEAD`],
+      [
+        'log',
+        '--ancestry-path',
+        '--no-show-signature',
+        '--format=%H%x1f%P%x1f%s',
+        `${SHA}..HEAD`],
       expect.objectContaining({ cwd: '/repo', timeout: DEFAULT_ANCESTRY_TIMEOUT }),
     );
   });

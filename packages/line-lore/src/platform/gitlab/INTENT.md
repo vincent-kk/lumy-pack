@@ -9,8 +9,8 @@ GitLab 및 GitLab self-hosted 인스턴스용 `PlatformAdapter`를 구현하여 
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 |
-| `gitlab-adapter.ts` | gitlab.com용 `GitLabAdapter` |
-| `gitlab-self-hosted-adapter.ts` | self-hosted용 `GitLabSelfHostedAdapter` |
+| `gitlab-adapter/` | gitlab.com용 `GitLabAdapter` |
+| `gitlab-self-hosted-adapter/` | self-hosted용 `GitLabSelfHostedAdapter` |
 
 ## Conventions
 

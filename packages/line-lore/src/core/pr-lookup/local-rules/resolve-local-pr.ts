@@ -9,7 +9,7 @@ import {
   readAncestryGraph,
   readCommitFacts,
 } from '../../ancestry/index.js';
-import type { PRLookupResult } from '../pr-lookup-result.js';
+import type { PRLookupResult } from '../types/pr-lookup-result.js';
 
 import { answerFromGitHubSquash } from './answer-from-github-squash.js';
 import { answerFromOwnMerge } from './answer-from-own-merge.js';
@@ -95,7 +95,13 @@ export async function resolveLocalPR(
     }
   }
 
-  const unconfirmed = pickUnconfirmedAnswer(sha, subject, context.platform, refusedInner);
+  const unconfirmed = pickUnconfirmedAnswer(
+    sha,
+    subject,
+    context.platform,
+    refusedInner,
+    context.repoId,
+  );
   return context.deep
     ? { answer: null, deferred: unconfirmed, chainEmpty }
     : { answer: unconfirmed, deferred: null, chainEmpty };

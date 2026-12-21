@@ -1,8 +1,8 @@
 import { map } from '@winglet/common-utils';
 
-import type { CloneStatus, HealthReport } from '../types/index.js';
+import type { CloneStatus, HealthReport } from '../../types/index.js';
 
-import { gitExec } from './executor.js';
+import { gitExec } from '../executor/index.js';
 
 const GIT_VERSION_PATTERN = /git version (\d+\.\d+\.\d+)/;
 const BLOOM_FILTER_MIN_VERSION = [2, 27, 0] as const;

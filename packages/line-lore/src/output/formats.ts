@@ -24,13 +24,14 @@ export function formatJson(result: TraceFullResult): string {
   return JSON.stringify(result, null, 2);
 }
 
-export function formatLlm(result: TraceFullResult): string {
+export function formatLlm(result: TraceFullResult, version: string): string {
   const { createSuccessResponse } =
     require('./normalizer.js') as typeof import('./normalizer.js');
   const response = createSuccessResponse(
     'trace',
     result,
     result.operatingLevel,
+    version,
     {
       warnings: result.warnings.length > 0 ? result.warnings : undefined,
     },

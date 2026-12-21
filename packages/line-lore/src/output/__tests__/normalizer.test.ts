@@ -8,7 +8,7 @@ import {
 
 describe('createSuccessResponse', () => {
   it('creates a success response envelope', () => {
-    const response = createSuccessResponse('trace', { nodes: [] }, 2);
+    const response = createSuccessResponse('trace', { nodes: [] }, 2, '1.2.3');
     expect(response.tool).toBe('line-lore');
     expect(response.command).toBe('trace');
     expect(response.status).toBe('success');
@@ -18,7 +18,7 @@ describe('createSuccessResponse', () => {
   });
 
   it('includes warnings when provided', () => {
-    const response = createSuccessResponse('trace', {}, 1, {
+    const response = createSuccessResponse('trace', {}, 1, '1.2.3', {
       warnings: ['Auth not available'],
     });
     expect(response.warnings).toEqual(['Auth not available']);
@@ -32,6 +32,7 @@ describe('createErrorResponse', () => {
       'FILE_NOT_FOUND',
       'File not found: src/foo.ts',
       0,
+      '1.2.3',
       { stage: 1, recoverable: false },
     );
     expect(response.status).toBe('error');
@@ -41,9 +42,17 @@ describe('createErrorResponse', () => {
   });
 });
 
+describe('response version', () => {
+  it('records the version the caller passes', () => {
+    expect(createSuccessResponse('trace', {}, 2, '9.9.9').version).toBe('9.9.9');
+    expect(createPartialResponse('trace', {}, 1, '9.9.9', []).version).toBe('9.9.9');
+    expect(createErrorResponse('trace', 'UNKNOWN', 'boom', 0, '9.9.9').version).toBe('9.9.9');
+  });
+});
+
 describe('createPartialResponse', () => {
   it('creates a partial response', () => {
-    const response = createPartialResponse('trace', { nodes: [] }, 1, [
+    const response = createPartialResponse('trace', { nodes: [] }, 1, '1.2.3', [
       'API unavailable',
     ]);
     expect(response.status).toBe('partial');

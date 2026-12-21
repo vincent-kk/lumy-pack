@@ -9,7 +9,7 @@ import type {
 import { findPatchIdMatch } from '../patch-id/index.js';
 
 import { resolveLocalPR } from './local-rules/resolve-local-pr.js';
-import type { PRLookupResult, ResolvedVia } from './pr-lookup-result.js';
+import type { PRLookupResult, ResolvedVia } from './types/pr-lookup-result.js';
 
 const cacheRegistry = new Map<string, ShardedCache<CachedPRInfo>>();
 
@@ -46,6 +46,7 @@ function toCachedPR(pr: PRLookupResult): CachedPRInfo {
     mergedAt: pr.mergedAt ? new Date(pr.mergedAt).getTime() : undefined,
     resolvedVia: pr.resolvedVia,
     confidence: pr.confidence,
+    refusedByOwnerCheck: pr.refusedByOwnerCheck,
   };
 }
 
@@ -75,6 +76,7 @@ function fromCachedPR(cached: CachedPRInfo): PRLookupResult {
       (resolvedVia === 'api' || resolvedVia === 'ancestry'
         ? 'exact'
         : 'heuristic'),
+    refusedByOwnerCheck: cached.refusedByOwnerCheck,
   };
 }
 

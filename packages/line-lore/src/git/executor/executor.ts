@@ -1,7 +1,7 @@
 import { execa } from 'execa';
 
-import { LineLoreError, LineLoreErrorCode } from '../errors.js';
-import type { GitExecOptions, GitExecResult } from '../types/index.js';
+import { LineLoreError, LineLoreErrorCode } from '../../errors/index.js';
+import type { GitExecOptions, GitExecResult } from '../../types/index.js';
 
 interface FinishState {
   exitCode?: number;

@@ -1,4 +1,4 @@
-import type { RemoteInfo } from '../types/index.js';
+import type { RemoteInfo } from '../../types/index.js';
 
 /**
  * Builds the web URL of a pull request (GitHub style) or merge request

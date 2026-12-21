@@ -2,8 +2,7 @@ import { filter, isTruthy } from '@winglet/common-utils';
 
 import type { RepoIdentity } from '../../cache/index.js';
 import { ShardedCache } from '../../cache/index.js';
-import { commitDiffArgs } from '../../git/commit-diff.js';
-import { gitPipe } from '../../git/executor.js';
+import { commitDiffArgs, gitPipe } from '../../git/index.js';
 import type { GitExecOptions } from '../../types/index.js';
 
 export interface PatchIdResult {

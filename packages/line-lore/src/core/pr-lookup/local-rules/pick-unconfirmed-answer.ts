@@ -1,7 +1,11 @@
+import type { RepoIdentity } from '../../../cache/index.js';
 import { extractPRFromMergeMessage } from '../../ancestry/index.js';
-import type { PRLookupResult } from '../pr-lookup-result.js';
+import type { PRLookupResult } from '../types/pr-lookup-result.js';
 
 import { buildMessageAnswer } from './build-message-answer.js';
+import { isForeignOwner } from './is-foreign-owner.js';
+
+const GITHUB_MERGE_SUBJECT = /^Merge pull request #\d+ from /;
 
 /**
  * Last-resort answer when no confirmed rule matched: a number in the commit's own subject
@@ -11,16 +15,21 @@ import { buildMessageAnswer } from './build-message-answer.js';
  * @param subject - subject of `sha`
  * @param platform - platform name restricting subject patterns
  * @param refusedInner - innermost chain answer the owner check refused, or null
- * @returns a `heuristic` answer, or null when no number exists
+ * @param repoId - repository identity for the owner check; may be undefined
+ * @returns a `heuristic` answer, marked `refusedByOwnerCheck` when the number comes from a
+ *   foreign-owner `Merge pull request` subject, or null when no number exists
  */
 export function pickUnconfirmedAnswer(
   sha: string,
   subject: string,
   platform: string | undefined,
   refusedInner: PRLookupResult | null,
+  repoId: RepoIdentity | undefined,
 ): PRLookupResult | null {
   const own = extractPRFromMergeMessage(subject, platform);
-  return own === null
-    ? refusedInner
-    : buildMessageAnswer(own, subject, sha, 'message', 'heuristic');
+  if (own === null) return refusedInner;
+  const answer = buildMessageAnswer(own, subject, sha, 'message', 'heuristic');
+  return GITHUB_MERGE_SUBJECT.test(subject) && isForeignOwner(subject, repoId)
+    ? { ...answer, refusedByOwnerCheck: true }
+    : answer;
 }

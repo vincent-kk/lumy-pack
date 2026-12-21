@@ -1,6 +1,6 @@
 import { forEach, map } from '@winglet/common-utils';
 
-import { gitExec } from '../../git/executor.js';
+import { gitExec } from '../../git/index.js';
 import type {
   BlameExecOptions,
   BlameResult,

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 
-import { gitExec, gitPipe, shellExec } from '../executor.js';
+import { gitExec, gitPipe, shellExec } from '../executor/index.js';
 
 vi.mock('execa', () => ({
   execa: vi.fn(),

@@ -1,6 +1,6 @@
 import type { RepoIdentity } from '../../../cache/index.js';
 import type { ChainLocation } from '../../ancestry/index.js';
-import type { PRLookupResult } from '../pr-lookup-result.js';
+import type { PRLookupResult } from '../types/pr-lookup-result.js';
 
 import { buildMessageAnswer } from './build-message-answer.js';
 import { isForeignOwner } from './is-foreign-owner.js';

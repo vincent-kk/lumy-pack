@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { lookupPR } from '@/core/pr-lookup/index.js';
-import type { Committer } from '../helpers/repo-builder.js';
-import { RepoBuilder } from '../helpers/repo-builder.js';
+import type { Committer } from '../../../__tests__/helpers/repo-builder.js';
+import { RepoBuilder } from '../../../__tests__/helpers/repo-builder.js';
 
 const GITHUB: Committer = { name: 'GitHub', email: 'noreply@github.com' };
 const REPO_ID = { host: 'github.com', owner: 'acme', repo: 'app' };

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { gitPipe } from '@/git/executor.js';
+import { gitPipe } from '@/git/executor/executor.js';
 
 import {
   computePatchId,
@@ -10,7 +10,7 @@ import {
 
 const mockStore = new Map<string, unknown>();
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitPipe: vi.fn(),
 }));
 

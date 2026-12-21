@@ -7,7 +7,7 @@ import { graph } from '../core.js';
 
 // Module mocks
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 

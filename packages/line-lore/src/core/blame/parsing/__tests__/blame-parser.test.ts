@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { RepoBuilder } from '../../../../__tests__/helpers/repo-builder.js';
 import { analyzeBlameResults, executeBlame } from '../../blame.js';
 import { getCosmeticDiff } from '../../detection/index.js';
-import { parsePorcelainOutput } from '../blame-parser.js';
-import { unquoteCPath } from '../unquote-c-path.js';
+import { parsePorcelainOutput } from '../blame-parser/index.js';
+import { unquoteCPath } from '../unquote-c-path/index.js';
 
 const BASIC_PORCELAIN = `abc1234567890123456789012345678901234567 10 10 1
 author John Doe

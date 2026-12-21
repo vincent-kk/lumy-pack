@@ -1,1 +1,1 @@
-export { parsePorcelainOutput } from './blame-parser.js';
+export { parsePorcelainOutput } from './blame-parser/index.js';

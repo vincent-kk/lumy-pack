@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isAstAvailable } from '@/ast/index.js';
-import { gitExec } from '@/git/executor.js';
+import { gitExec } from '@/git/executor/executor.js';
 import { detectPlatformAdapter } from '@/platform/index.js';
 import type { PRInfo, PlatformAdapter } from '@/types/index.js';
 
@@ -16,11 +16,11 @@ import { resetPRCache } from '../pr-lookup/pr-lookup.js';
 
 const mockStore = new Map<string, unknown>();
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
-vi.mock('@/git/health.js', () => ({
+vi.mock('@/git/health/health.js', () => ({
   checkCloneStatus: vi
     .fn()
     .mockResolvedValue({ partialClone: false, shallow: false }),

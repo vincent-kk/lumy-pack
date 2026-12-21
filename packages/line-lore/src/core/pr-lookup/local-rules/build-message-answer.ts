@@ -1,5 +1,5 @@
 import type { Confidence } from '../../../types/index.js';
-import type { PRLookupResult, ResolvedVia } from '../pr-lookup-result.js';
+import type { PRLookupResult, ResolvedVia } from '../types/pr-lookup-result.js';
 
 /**
  * Build a PR answer that rests on a commit subject alone (no API data).

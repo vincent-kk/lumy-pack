@@ -36,7 +36,7 @@ export type {
 } from './types/index.js';
 
 // Public API — Error handling
-export { LineLoreError, LineLoreErrorCode } from './errors.js';
+export { LineLoreError, LineLoreErrorCode } from './errors/index.js';
 
 // Public API — Core functions
 export { clearCache, graph, health, trace } from './core/core.js';

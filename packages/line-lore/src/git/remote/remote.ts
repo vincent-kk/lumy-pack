@@ -1,10 +1,10 @@
-import { LineLoreError, LineLoreErrorCode } from '../errors.js';
-import type { RemoteInfo } from '../types/index.js';
+import { LineLoreError, LineLoreErrorCode } from '../../errors/index.js';
+import type { RemoteInfo } from '../../types/index.js';
 
-import { gitExec } from './executor.js';
-import { redactRemoteUrl } from './remote/redact-remote-url.js';
-import { splitRemotePath } from './remote/split-remote-path.js';
-import { splitRemoteUrl } from './remote/split-remote-url.js';
+import { gitExec } from '../executor/index.js';
+import { redactRemoteUrl } from './redact-remote-url.js';
+import { splitRemotePath } from './split-remote-path.js';
+import { splitRemoteUrl } from './split-remote-url.js';
 
 /**
  * Parses a git remote URL into host, owner, repo and platform.

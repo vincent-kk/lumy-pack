@@ -1,5 +1,5 @@
 export { createAdapter, detectPlatformAdapter } from './platform.js';
-export { buildPullRequestUrl } from './pr-url.js';
+export { buildPullRequestUrl } from './pr-url/index.js';
 export { GitHubAdapter } from './github/index.js';
 export { GitHubEnterpriseAdapter } from './github/index.js';
 export { GitLabAdapter } from './gitlab/index.js';

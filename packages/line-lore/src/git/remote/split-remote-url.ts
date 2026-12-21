@@ -1,3 +1,7 @@
+import type { SplitRemoteUrl } from './split-remote-url-result.js';
+import { splitScpForm } from './split-scp-form.js';
+import { stripUserInfo } from './strip-user-info.js';
+
 const URL_SCHEMES = new Set([
   'ssh',
   'git',
@@ -7,30 +11,11 @@ const URL_SCHEMES = new Set([
   'ssh+git',
 ]);
 
-/** Host and repository path extracted from a remote URL. */
-export interface SplitRemoteUrl {
-  /** Lowercased host without user info or port. */
-  host: string;
-  /** Path after the host, not yet trimmed or split. */
-  path: string;
-}
-
-function stripUserInfo(authority: string): string {
-  return authority.slice(authority.lastIndexOf('@') + 1);
-}
-
 function splitUrlForm(scheme: string, rest: string): SplitRemoteUrl | null {
   const slash = rest.indexOf('/');
   if (!URL_SCHEMES.has(scheme.toLowerCase()) || slash < 0) return null;
   const host = stripUserInfo(rest.slice(0, slash)).replace(/:\d*$/, '');
   return { host: host.toLowerCase(), path: rest.slice(slash + 1) };
-}
-
-function splitScpForm(url: string): SplitRemoteUrl | null {
-  const colon = url.indexOf(':');
-  if (colon < 1 || url.slice(0, colon).includes('/')) return null;
-  const host = stripUserInfo(url.slice(0, colon));
-  return { host: host.toLowerCase(), path: url.slice(colon + 1) };
 }
 
 /**

@@ -1,7 +1,7 @@
-import { gitExec } from '../../git/executor.js';
+import { gitExec } from '../../git/index.js';
 import type { GitExecOptions } from '../../types/index.js';
 
-import type { AncestryGraph } from './merge-chain.js';
+import type { AncestryGraph } from './merge-chain/index.js';
 
 export const DEFAULT_ANCESTRY_TIMEOUT = 30_000;
 const FIELD_SEPARATOR = '\x1f';
@@ -34,7 +34,7 @@ export async function readCommitFacts(
 ): Promise<CommitFacts | null> {
   try {
     const result = await gitExec(
-      ['log', '-1', '--format=%P%x1f%s%x1f%cn%x1f%ce', sha],
+      ['log', '-1', '--no-show-signature', '--format=%P%x1f%s%x1f%cn%x1f%ce', sha],
       { cwd: options?.cwd, timeout: options?.timeout ?? 5_000 },
     );
     if (!result.stdout) return null;
@@ -116,6 +116,7 @@ export async function readAncestryGraph(
       [
         'log',
         '--ancestry-path',
+        '--no-show-signature',
         '--format=%H%x1f%P%x1f%s',
         `${sha}..${ref}`,
       ],

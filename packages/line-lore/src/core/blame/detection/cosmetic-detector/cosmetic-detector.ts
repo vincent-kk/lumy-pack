@@ -1,8 +1,7 @@
 import { filter, forEach, isTruthy, map } from '@winglet/common-utils';
 
-import { commitDiffArgs } from '../../../git/commit-diff.js';
-import { gitExec } from '../../../git/executor.js';
-import type { CosmeticReason, GitExecOptions } from '../../../types/index.js';
+import { commitDiffArgs, gitExec } from '../../../../git/index.js';
+import type { CosmeticReason, GitExecOptions } from '../../../../types/index.js';
 
 export interface CosmeticCheckResult {
   isCosmetic: boolean;

@@ -6,11 +6,11 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RepoBuilder } from '../../__tests__/helpers/repo-builder.js';
-import { LineLoreErrorCode } from '../../errors.js';
+import { LineLoreErrorCode } from '../../errors/index.js';
 import { graph, trace } from '../core.js';
 
-vi.mock('@/git/executor.js', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/git/executor.js')>();
+vi.mock('@/git/executor/executor.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/git/executor/executor.js')>();
   return {
     ...original,
     shellExec: vi.fn().mockResolvedValue({ exitCode: 1, stdout: '', stderr: '' }),
@@ -60,6 +60,33 @@ describe('trace() against real repositories', { timeout: 60000 }, () => {
     const prNode = result.nodes.find((n) => n.type === 'pull_request');
     expect(prNode?.prNumber).toBe(7);
     expect(prNode?.prUrl).toBe('https://github.com/acme/app/pull/7');
+  });
+
+  it('regression FIX-006: leaves prUrl unset for a number the owner check refused', async () => {
+    const repo = await RepoBuilder.create();
+    cleanups.push(() => rmSync(repo.path, { recursive: true, force: true }));
+    repo.addRemote('origin', 'https://github.com/acme/app.git');
+    repo.commit({ 'base.txt': 'base\n' }, 'initial');
+    repo.run('branch', 'upstream-main', 'main');
+    repo.branchFrom('contrib-feature', 'main');
+    repo.commit({ 'feature.txt': 'contributor line\n' }, 'feat: contributor work');
+    repo.checkout('upstream-main');
+    repo.merge('contrib-feature', 'Merge pull request #7 from contrib/feature');
+    repo.checkout('main');
+    repo.commit({ 'local.txt': 'local\n' }, 'wip: local work');
+    repo.merge('upstream-main', "Merge branch 'main' of https://github.com/acme/app");
+
+    const result = await trace({
+      file: 'feature.txt',
+      line: 1,
+      cwd: repo.path,
+      noCache: true,
+    });
+
+    const prNode = result.nodes.find((n) => n.type === 'pull_request');
+    expect(prNode?.prNumber).toBe(7);
+    expect(prNode?.confidence).toBe('heuristic');
+    expect(prNode?.prUrl).toBeUndefined();
   });
 
   it('regression A4: resolves an absolute file path through a symlinked temp directory', async () => {

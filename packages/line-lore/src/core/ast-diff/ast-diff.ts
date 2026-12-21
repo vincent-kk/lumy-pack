@@ -1,7 +1,7 @@
 import { isTruthy, map } from '@winglet/common-utils';
 
 import { detectLanguage } from '../../ast/index.js';
-import { gitExec } from '../../git/executor.js';
+import { gitExec } from '../../git/index.js';
 import type {
   AstTraceResult,
   ComparisonResult,

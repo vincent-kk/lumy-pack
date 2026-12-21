@@ -1,6 +1,6 @@
-import type { BlameResult } from '../../../types/index.js';
+import type { BlameResult } from '../../../../types/index.js';
 
-import { unquoteCPath } from './unquote-c-path.js';
+import { unquoteCPath } from '../unquote-c-path/index.js';
 
 interface CommitInfo {
   author: string;

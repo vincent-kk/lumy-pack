@@ -1,5 +1,3 @@
-import { createRequire } from 'node:module';
-
 import { respond, respondError } from '@lumy-pack/shared';
 import { Command } from 'commander';
 
@@ -9,11 +7,9 @@ import {
   registerHealthCommand,
   registerTraceCommand,
 } from './commands/index.js';
-import { LineLoreErrorCode } from './errors.js';
+import { LineLoreErrorCode } from './errors/index.js';
 import { ALL_COMMANDS } from './utils/command-registry.js';
-
-const require = createRequire(import.meta.url);
-const { version } = require('../package.json') as { version: string };
+import { VERSION as version } from './version.js';
 
 const program = new Command();
 
@@ -24,7 +20,7 @@ program
   )
   .version(version);
 
-registerTraceCommand(program);
+registerTraceCommand(program, version);
 registerHealthCommand(program);
 registerCacheCommand(program);
 registerGraphCommand(program);

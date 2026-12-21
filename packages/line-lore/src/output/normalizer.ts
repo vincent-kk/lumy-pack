@@ -1,16 +1,16 @@
 import type { NormalizedResponse, OperatingLevel } from '../types/index.js';
-import { VERSION } from '../version.js';
 
 export function createSuccessResponse<T>(
   command: string,
   data: T,
   operatingLevel: OperatingLevel,
+  version: string,
   options?: { warnings?: string[]; cacheHit?: boolean },
 ): NormalizedResponse<T> {
   return {
     tool: 'line-lore',
     command,
-    version: VERSION,
+    version,
     timestamp: new Date().toISOString(),
     status: 'success',
     operatingLevel,
@@ -25,12 +25,13 @@ export function createPartialResponse<T>(
   command: string,
   partialData: Partial<T>,
   operatingLevel: OperatingLevel,
+  version: string,
   warnings: string[],
 ): NormalizedResponse<T> {
   return {
     tool: 'line-lore',
     command,
-    version: VERSION,
+    version,
     timestamp: new Date().toISOString(),
     status: 'partial',
     operatingLevel,
@@ -44,6 +45,7 @@ export function createErrorResponse(
   code: string,
   message: string,
   operatingLevel: OperatingLevel,
+  version: string,
   options?: {
     stage?: number;
     recoverable?: boolean;
@@ -53,7 +55,7 @@ export function createErrorResponse(
   return {
     tool: 'line-lore',
     command,
-    version: VERSION,
+    version,
     timestamp: new Date().toISOString(),
     status: 'error',
     operatingLevel,

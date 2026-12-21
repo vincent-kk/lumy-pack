@@ -1,9 +1,9 @@
-import type { RequestScheduler } from '../scheduler/index.js';
+import type { RequestScheduler } from '../../scheduler/index.js';
 
-import { GitHubAdapter } from './github-adapter.js';
+import { GitLabAdapter } from '../gitlab-adapter/index.js';
 
-export class GitHubEnterpriseAdapter extends GitHubAdapter {
-  override readonly platform = 'github-enterprise' as const;
+export class GitLabSelfHostedAdapter extends GitLabAdapter {
+  override readonly platform = 'gitlab-self-hosted' as const;
 
   constructor(
     hostname: string,

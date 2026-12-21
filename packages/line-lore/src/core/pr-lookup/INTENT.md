@@ -10,7 +10,7 @@
 |------|------|
 | `index.ts` | 배럴 익스포트 |
 | `pr-lookup.ts` | 계층적 해석 전략의 `lookupPR()` |
-| `pr-lookup-result.ts` | 답의 타입(`PRLookupResult`, `ResolvedVia`) — 순환 참조를 피하려고 따로 둠 |
+| `types/` | 답의 타입(`PRLookupResult`, `ResolvedVia`) — 순환 참조를 피하려고 따로 둠 |
 | `local-rules/` | 로컬 판정(L3g) 단계별 함수, `resolve-local-pr.ts`가 입구 |
 
 ## Conventions

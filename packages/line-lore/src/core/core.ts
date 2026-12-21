@@ -7,9 +7,8 @@ import { map } from '@winglet/common-utils';
 import { isAstAvailable } from '../ast/index.js';
 import type { RepoIdentity } from '../cache/index.js';
 import { cleanupLegacyCache } from '../cache/index.js';
-import { LineLoreError, LineLoreErrorCode } from '../errors.js';
-import { gitExec } from '../git/executor.js';
-import { checkCloneStatus, checkGitHealth } from '../git/health.js';
+import { LineLoreError, LineLoreErrorCode } from '../errors/index.js';
+import { checkCloneStatus, checkGitHealth, gitExec } from '../git/index.js';
 import { buildPullRequestUrl, detectPlatformAdapter } from '../platform/index.js';
 import type {
   AuthStatus,
@@ -274,7 +273,9 @@ async function processEntry(
         prNumber: prInfo.number,
         prUrl:
           prInfo.url ||
-          (remote ? buildPullRequestUrl(remote, prInfo.number) : undefined),
+          (remote && !prInfo.refusedByOwnerCheck
+            ? buildPullRequestUrl(remote, prInfo.number)
+            : undefined),
         prTitle: prInfo.title || undefined,
         mergedAt: prInfo.mergedAt,
       });

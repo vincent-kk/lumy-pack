@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCosmeticDiff } from '../cosmetic-detector.js';
+import { isCosmeticDiff } from '../cosmetic-detector/index.js';
 
 const WHITESPACE_DIFF = `diff --git a/src/index.ts b/src/index.ts
 --- a/src/index.ts

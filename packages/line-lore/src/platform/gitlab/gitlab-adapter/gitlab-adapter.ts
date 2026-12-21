@@ -1,14 +1,14 @@
 import { filter, isArray, isNotNil, map } from '@winglet/common-utils';
 
-import { gitExec, shellExec } from '../../git/executor.js';
+import { gitExec, shellExec } from '../../../git/index.js';
 import type {
   AuthStatus,
   IssueInfo,
   PRInfo,
   PlatformAdapter,
   RateLimitInfo,
-} from '../../types/index.js';
-import { RequestScheduler } from '../scheduler/index.js';
+} from '../../../types/index.js';
+import { RequestScheduler } from '../../scheduler/index.js';
 
 export class GitLabAdapter implements PlatformAdapter {
   readonly platform: PlatformAdapter['platform'] = 'gitlab';

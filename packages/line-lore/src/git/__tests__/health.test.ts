@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 
-import { gitExec } from '../executor.js';
-import { checkCloneStatus, checkGitHealth } from '../health.js';
+import { gitExec } from '../executor/index.js';
+import { checkCloneStatus, checkGitHealth } from '../health/index.js';
 
-vi.mock('../executor.js', () => ({
+vi.mock('../executor/index.js', () => ({
   gitExec: vi.fn(),
 }));
 
