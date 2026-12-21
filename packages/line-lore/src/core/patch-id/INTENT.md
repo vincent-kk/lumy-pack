@@ -13,8 +13,9 @@
 
 ## Conventions
 
-- 기본 스캔 깊이 500 커밋
-- `FileCache`를 통해 결과 캐싱 (`sha-to-patch-id.json`)
+- 기본 스캔 깊이 500 커밋, 호출자가 `scanDepth`로 바꿀 수 있다
+- `ShardedCache`의 `patch-id` 이름공간에 결과 캐싱
+- 대상 커밋의 diff는 첫 부모 기준으로 구하고, 루트 커밋은 생성 diff를 쓴다(`commitDiffArgs`)
 
 ## Boundaries
 
