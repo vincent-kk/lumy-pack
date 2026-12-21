@@ -27,7 +27,7 @@ export async function executeBlame(
 
   const result = await gitExec(args, options);
 
-  return parsePorcelainOutput(result.stdout);
+  return parsePorcelainOutput(result.stdout, file);
 }
 
 /**

@@ -1,6 +1,31 @@
 import type { BlameResult } from '../../../types/index.js';
 
-export function parsePorcelainOutput(output: string): BlameResult[] {
+import { unquoteCPath } from './unquote-c-path.js';
+
+interface CommitInfo {
+  author: string;
+  authorEmail: string;
+  date: string;
+  isBoundary: boolean;
+}
+
+/**
+ * Parses `git blame --porcelain` output into one result per blamed line.
+ *
+ * Porcelain prints commit info and `filename` only on a commit's first
+ * appearance, so both are remembered per commit and reused for later groups.
+ *
+ * @param output - Raw porcelain stdout.
+ * @param requestedFile - Path given to `git blame`; a line whose blamed path
+ * differs from it (ignoring a leading `./`) gets `originalFile`.
+ */
+export function parsePorcelainOutput(
+  output: string,
+  requestedFile: string,
+): BlameResult[] {
+  const requested = requestedFile.replace(/^\.\//, '');
+  const commits = new Map<string, CommitInfo>();
+  const filenames = new Map<string, string>();
   const results: BlameResult[] = [];
   const lines = output.split('\n');
   let i = 0;
@@ -22,10 +47,10 @@ export function parsePorcelainOutput(output: string): BlameResult[] {
     }
 
     let commitHash = headerMatch[1];
+    const headerIsBoundary = commitHash.startsWith('^');
     const originalLine = parseInt(headerMatch[2], 10);
     const finalLine = parseInt(headerMatch[3], 10) || 0;
-    const isBoundary = commitHash.startsWith('^');
-    if (isBoundary) {
+    if (headerIsBoundary) {
       commitHash = commitHash.slice(1).padStart(40, '0');
     }
 
@@ -39,6 +64,8 @@ export function parsePorcelainOutput(output: string): BlameResult[] {
         const key = line.slice(0, spaceIdx);
         const value = line.slice(spaceIdx + 1);
         headers[key] = value;
+      } else if (spaceIdx < 0 && line === 'boundary') {
+        headers['boundary'] = '';
       }
       i++;
     }
@@ -49,34 +76,36 @@ export function parsePorcelainOutput(output: string): BlameResult[] {
       i++;
     }
 
-    const authorTime = headers['author-time'];
-    const date = authorTime
-      ? new Date(parseInt(authorTime, 10) * 1000).toISOString()
-      : '';
-
-    const authorEmail = headers['author-mail'] ?? '';
-    const cleanEmail = authorEmail.replace(/^<|>$/g, '');
-
-    const currentFilename = headers['filename'];
-    const previousHeader = headers['previous'];
-    let originalFile: string | undefined;
-    if (previousHeader) {
-      const prevParts = previousHeader.split(' ');
-      if (prevParts.length >= 2) {
-        const prevFilename = prevParts.slice(1).join(' ');
-        if (currentFilename && prevFilename !== currentFilename) {
-          originalFile = prevFilename;
-        }
-      }
+    let info = commits.get(commitHash);
+    if (!info || 'author' in headers) {
+      const authorTime = headers['author-time'];
+      info = {
+        author: headers['author'] ?? '',
+        authorEmail: (headers['author-mail'] ?? '').replace(/^<|>$/g, ''),
+        date: authorTime
+          ? new Date(parseInt(authorTime, 10) * 1000).toISOString()
+          : '',
+        isBoundary: headerIsBoundary || 'boundary' in headers,
+      };
+      commits.set(commitHash, info);
     }
+    if (headers['filename'] !== undefined) {
+      filenames.set(commitHash, unquoteCPath(headers['filename']));
+    }
+    const blamedFile = filenames.get(commitHash);
+    const originalFile =
+      blamedFile !== undefined && blamedFile !== requested
+        ? blamedFile
+        : undefined;
 
     results.push({
       commitHash,
-      author: headers['author'] ?? '',
-      authorEmail: cleanEmail,
-      date,
+      author: info.author,
+      authorEmail: info.authorEmail,
+      date: info.date,
       lineContent,
       finalLine,
+      isBoundary: info.isBoundary || headerIsBoundary,
       originalFile,
       originalLine: originalFile ? originalLine : undefined,
     });
