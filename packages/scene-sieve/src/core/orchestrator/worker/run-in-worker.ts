@@ -10,7 +10,8 @@ import type {
   SieveResult,
 } from '../../../types/index.js';
 
-export type SieveWorkerOptions = Omit<SieveOptionsBase, 'onProgress'> &
+/** Structured-clone-safe options for the worker thread: no callback and no AbortSignal. */
+export type SieveWorkerOptions = Omit<SieveOptionsBase, 'onProgress' | 'signal'> &
   SieveInput;
 
 /**

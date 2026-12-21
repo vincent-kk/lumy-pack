@@ -14,7 +14,7 @@ import type {
   SieveOptions,
   SieveResult,
 } from '../../types/index.js';
-import { concurrencyLimit } from './scheduling/concurrency.js';
+import { runCancellableTasks } from './scheduling/run-cancellable-tasks.js';
 import { logger } from '../../logging/logger.js';
 
 import { analyzeFrames } from '../analyzer/index.js';
@@ -369,8 +369,15 @@ function buildSegmentContext(
 }
 
 /**
- * Extract frames for a single segment and analyze them.
- * Each segment uses an isolated workspace directory.
+ * Extract frames for a single segment and analyze them in its isolated workspace directory.
+ * @param inputPath - Readable video file shared by all segments.
+ * @param segment - Plan entry whose seek, duration and frame allocation drive extraction.
+ * @param workspacePath - Segment workspace that receives the extracted frames.
+ * @param resolvedOptions - Pipeline settings; `scale` and the analysis thresholds apply.
+ * @param onProgress - Receives this segment's analysis progress in percent.
+ * @param signal - Optional abort signal that stops FFmpeg and is checked before analysis.
+ * @returns Segment-local frames, edges, animations and the analysis resolution.
+ * @throws Propagates extraction and analysis failures, or `signal.reason` once aborted.
  */
 export async function processSegment(
   inputPath: string,
@@ -378,6 +385,7 @@ export async function processSegment(
   workspacePath: string,
   resolvedOptions: ResolvedOptions,
   onProgress: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<SegmentResult> {
   const framesDir = join(workspacePath, 'frames');
 
@@ -389,7 +397,9 @@ export async function processSegment(
     segment.extractStartTime,
     segment.extractDuration,
     segment.allocatedFrames,
+    signal,
   );
+  signal?.throwIfAborted();
 
   if (frames.length < 2) {
     return {
@@ -409,7 +419,10 @@ export async function processSegment(
     onProgress,
   );
 
-  const { edges, animations, analysisResolution } = await analyzeFrames(ctx);
+  const { edges, animations, analysisResolution } = await analyzeFrames(
+    ctx,
+    signal,
+  );
 
   return { segment, frames, edges, animations, analysisResolution };
 }
@@ -419,11 +432,18 @@ export async function processSegment(
 /**
  * Full segmented pipeline: metadata → plan → parallel extract+analyze → merge → prune → finalize.
  * Called from runPipeline when shouldSegment() returns true.
+ * @param options - Original options; `signal` and `onProgress` are read from here.
+ * @param resolvedOptions - Validated settings derived from the same options.
+ * @returns The same result shape as the single-segment pipeline.
+ * @throws Propagates the first stage or segment failure after every started segment settles;
+ *   an aborted `options.signal` rejects with its reason unchanged.
  */
 export async function runSegmentedPipeline(
   options: SieveOptions,
   resolvedOptions: ResolvedOptions,
 ): Promise<SieveResult> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const pipelineStart = Date.now();
   const sessionId = randomUUID();
 
@@ -433,9 +453,11 @@ export async function runSegmentedPipeline(
     // 1. Create main workspace
     mainWorkspace = await createWorkspace(sessionId);
     logger.debug(`Segmented pipeline: workspace at ${mainWorkspace}`);
+    signal?.throwIfAborted();
 
     // 2. Resolve input (buffer mode creates temp file — must precede getVideoMetadata)
     const { resolvedInputPath } = await resolveInput(options, mainWorkspace);
+    signal?.throwIfAborted();
     const inputPath = resolvedInputPath ?? resolvedOptions.inputPath;
 
     if (!inputPath) {
@@ -443,7 +465,7 @@ export async function runSegmentedPipeline(
     }
 
     // 3. Get video metadata for duration
-    const metadata = await getVideoMetadata(inputPath);
+    const metadata = await getVideoMetadata(inputPath, signal);
     const totalDuration = parseFloat(metadata.format?.duration ?? '0');
 
     if (totalDuration <= 0) {
@@ -463,9 +485,9 @@ export async function runSegmentedPipeline(
     logger.debug(`Segment plan: ${segments.length} segments`);
 
     // 5. Process segments with concurrency limit
-    const limit = concurrencyLimit(resolvedOptions.concurrency);
     const segmentProgresses = new Array<number>(segments.length).fill(0);
-    const weights = map(segments, (s) => s.duration / totalDuration);
+    const plannedDuration = segments.reduce((sum, s) => sum + s.duration, 0);
+    const weights = map(segments, (s) => s.duration / plannedDuration);
 
     const emitOverallProgress = (phase: 'EXTRACTING' | 'ANALYZING') => {
       if (!options.onProgress) return;
@@ -478,28 +500,27 @@ export async function runSegmentedPipeline(
 
     options.onProgress?.('EXTRACTING', 0);
 
-    const results = await Promise.all(
-      map(segments, (segment) =>
-        limit(async () => {
-          const segWorkspace = await createSegmentWorkspace(
-            mainWorkspace,
-            segment.index,
-          );
+    const results = await runCancellableTasks(
+      map(segments, (segment) => async (segmentSignal: AbortSignal) => {
+        const segWorkspace = await createSegmentWorkspace(
+          mainWorkspace,
+          segment.index,
+        );
 
-          const result = await processSegment(
-            inputPath,
-            segment,
-            segWorkspace,
-            resolvedOptions,
-            (percent) => {
-              segmentProgresses[segment.index] = percent;
-              emitOverallProgress('ANALYZING');
-            },
-          );
-
-          return result;
-        }),
-      ),
+        return processSegment(
+          inputPath,
+          segment,
+          segWorkspace,
+          resolvedOptions,
+          (percent) => {
+            segmentProgresses[segment.index] = percent;
+            emitOverallProgress('ANALYZING');
+          },
+          segmentSignal,
+        );
+      }),
+      resolvedOptions.concurrency,
+      signal,
     );
 
     options.onProgress?.('ANALYZING', 100);
@@ -512,6 +533,7 @@ export async function runSegmentedPipeline(
     );
 
     // 7. Prune on the merged global graph
+    signal?.throwIfAborted();
     options.onProgress?.('PRUNING', 0);
     const survivingIds = pruneByThresholdWithCap(
       edges,
@@ -521,6 +543,7 @@ export async function runSegmentedPipeline(
     );
     const prunedFrames = filter(frames, (f) => survivingIds.has(f.id));
     options.onProgress?.('PRUNING', 100);
+    signal?.throwIfAborted();
 
     // 8. Finalize output
     options.onProgress?.('FINALIZING', 0);
@@ -538,7 +561,7 @@ export async function runSegmentedPipeline(
       emitProgress: (percent) => options.onProgress?.('FINALIZING', percent),
     };
 
-    const finalized = await finalizeSelection(ctx, prunedFrames);
+    const finalized = await finalizeSelection(ctx, prunedFrames, signal);
 
     options.onProgress?.('FINALIZING', 100);
 
@@ -560,6 +583,8 @@ export async function runSegmentedPipeline(
       executionTimeMs: Date.now() - pipelineStart,
     };
   } catch (error) {
+    // An abort rejects with signal.reason itself, never an Error wrapping it.
+    signal?.throwIfAborted();
     const err = error instanceof Error ? error : new Error(String(error));
     logger.error(`Segmented pipeline failed: ${err.message}`);
     throw err;

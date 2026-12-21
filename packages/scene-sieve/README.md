@@ -300,6 +300,7 @@ interface SieveOptionsBase {
   includeEdges?: boolean; // Candidate edge diagnostics (default: false)
   debug?: boolean; // Preserve temp workspace (default: false)
   onProgress?: (phase: ProgressPhase, percent: number) => void;
+  signal?: AbortSignal; // Cancels the run (see Cancellation)
 }
 
 type SieveOptions = SieveOptionsBase & SieveInput;
@@ -318,6 +319,7 @@ Supplied numeric options are validated before defaults; invalid values produce `
 | `iouThreshold` | Finite [0, 1] |
 | `sheet` | Boolean or `SheetOptions`: columns integer ≥ 1, tileWidth integer ≥ 16, maxTiles integer ≥ 2, label boolean. Default false; enabled defaults 4, 320, 40, true |
 | `includeEdges` | Boolean, default false |
+| `signal` | An `AbortSignal`; anything else is rejected as `INVALID_INPUT` |
 
 All images in frames input must share the same width and height. Empty arrays and single images are accepted.
 
@@ -360,6 +362,42 @@ const result = await extractScenes({
   },
 });
 ```
+
+### Cancellation
+
+Pass an `AbortSignal` as `signal` to stop a run. Without `signal`, results are unchanged.
+
+```typescript
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 60_000);
+
+try {
+  const result = await extractScenes({
+    mode: 'file',
+    inputPath: './video.mp4',
+    signal: controller.signal,
+  });
+} catch (error) {
+  if (controller.signal.aborted && error === controller.signal.reason) {
+    // Canceled: no ffmpeg/ffprobe process and no temp workspace remain.
+  } else {
+    throw error;
+  }
+} finally {
+  clearTimeout(timer);
+}
+```
+
+When the signal aborts:
+
+- Running ffmpeg and ffprobe processes receive SIGTERM. A process still alive after 2 seconds receives SIGKILL.
+- In-process work stops at the next checkpoint: between stages (input, metadata, extraction, analysis, selection, contact sheet, output), before each segment of a split video, and before each analysis batch of 10 frame pairs.
+- The promise rejects after every started tool and segment has stopped. The rejection value is `signal.reason` itself: a `DOMException` named `AbortError` by default, or the value passed to `controller.abort(reason)`, unwrapped even when it is not an `Error`.
+- The temporary workspace is removed unless `debug` is set. A cleanup failure never replaces the abort reason.
+- An already aborted signal rejects, after option validation, before any workspace or tool is created.
+- An abort that arrives after output writing has started is not observed; the call returns its result.
+
+`signal` applies to the library API only; the CLI does not use it.
 
 ## Output Metadata
 

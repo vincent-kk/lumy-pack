@@ -17,10 +17,12 @@
 
 - Init(workspace 생성, 입력 해석) → Extract → Analyze → Prune → Finalize를 순차 실행한다. 진행 콜백의 phase는 이 순서로만 전진한다.
 - 긴 입력은 오케스트레이터가 세그먼트 경로로 위임하며, 세그먼트마다 같은 순서를 반복하고 병합 후 Finalize한다.
+- 선택 옵션 `signal`(`AbortSignal`)은 단계 함수의 끝 선택 인자로 전달하며 `ProcessContext`에 넣지 않는다. 각 단계 사이, 각 세그먼트 시작 전, 분석의 각 배치 시작 전, Finalize의 시트 전과 결과 쓰기 전에 확인한다. 중단 계약의 전체는 `../DETAIL.md`의 중단 절이 소유한다.
 
 ### Internal utility placement
 
 - `utils/` groups internal support so it is visually distinct from pipeline fractals. Filesystem and metadata helpers retain topic subdirectories and remain owned by core; consumers within core import their concrete files. This grouping adds no public entry point.
+- 파이프라인 단계는 각자 자식 프랙탈이고, 상수와 유틸리티는 소비자들의 최하위 공통 프랙탈에 둔다. 소비자가 없는 상수는 둘 주소가 없으므로 정의하지 않는다.
 
 ### 메타데이터 organ `utils/metadata/`
 
@@ -47,7 +49,7 @@
 
 ### 출력 organ `utils/output/`
 
-- `finalizeSelection(ctx, selected)`은 컨텍스트를 변경하지 않고 buildVideoMetadata를 한 번 호출한다. sheet 설정이 있고 선택이 비어 있지 않으며 출력 가로·세로가 양수일 때 시트를 렌더한다. 이어 buildSieveMetadata로 문서를 조립한다.
+- `finalizeSelection(ctx, selected, signal?)`은 컨텍스트를 변경하지 않고 buildVideoMetadata를 한 번 호출한다. sheet 설정이 있고 선택이 비어 있지 않으며 출력 가로·세로가 양수일 때 시트를 렌더한다. 이어 buildSieveMetadata로 문서를 조립한다. 시트 렌더 전과 모드별 결과 쓰기 전에 `signal?.throwIfAborted()`를 확인하며, 결과 쓰기가 시작된 뒤에는 확인하지 않는다.
 - file 모드는 workspace entry의 finalizeOutput에 문서와 시트 바이트를 전달하고, buffer/frames 모드는 readFramesAsBuffers를 호출한다. 반환값은 outputFiles·선택적 outputBuffers·document·0-based animations이며 sheetBuffer는 메모리 모드에서 시트를 렌더했을 때만 키를 생성한다.
 - 런타임 버전은 공통 조상 src의 constants organ이 제공하는 PACKAGE_VERSION을 사용한다. 이 내부 상수는 CLI와 metadata가 같은 설치 패키지 버전을 보고하도록 manifest를 실행 시 읽는다.
 - 문서는 실행 시간·임시 경로를 포함하지 않는다. 동일 입력·출처 basename·선택 파라미터·sheet/includeEdges 설정이면 .metadata.json 바이트가 같으며 concurrency는 결과에 영향을 주지 않는다. 시트 바이트 동일성은 같은 기계·sharp·폰트 범위다.
@@ -92,10 +94,6 @@
 - [ ] core 밖 소스에서 `core/<child>/…` concrete 파일을 import하는 곳이 없다(검증 파일 제외).
 - [ ] `index.ts`의 런타임 공개 심볼 집합은 자식 entry 심볼의 부분집합이며 타입은 소스 루트의 공유 계약만 재수출한다.
 
-## History
-
-- 2026-09-10 — 평면이던 core를 단계별 자식 프랙탈로 나누고 상수·유틸을 소비자의 최하위 공통 프랙탈로 옮겼다. 소비자가 없던 `MIN_IFRAME_COUNT`, `NORMALIZATION_MIN_PERCENTILE`, `NORMALIZATION_MAX_PERCENTILE`는 배치할 주소가 없어 삭제했다.
-
 ## Last Updated
 
-2026-09-18
+이 문서는 Requirements, API Contracts, Acceptance Criteria 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.

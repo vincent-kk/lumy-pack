@@ -34,11 +34,23 @@
 | `outputPath` | 입력 경로에서 유도 | file 출력 디렉터리 | 별도 숫자 검증 없음 |
 | `debug` | false | 임시 workspace 보존 | 별도 숫자 검증 없음 |
 | `onProgress` | 없음 | 단계별 진행률 콜백 | 별도 숫자 검증 없음 |
+| `signal` | 없음 | 실행 중단 신호 | `AbortSignal`(execa와 같은 `[object AbortSignal]` 판정) |
 
 - 기본값 열 개는 하나의 계약이며 `constants/`에 한 단위로 산다. `resolveOptions`가 한 번에 적용한다.
 - `scale ≥ 16`은 sharp/FFmpeg가 처리 가능한 최소 실용 크기를 보장하기 위한 정책 하한이며 라이브러리의 절대 최소 크기를 뜻하지 않는다.
 - 지정한 숫자 옵션은 기본값 적용 전에 검증한다. 오류 메시지는 `<name> must be …, received: <value>`이고 CLI는 이를 `INVALID_INPUT`으로 분류한다.
 - frames 입력은 sharp `metadata()`로 모든 버퍼의 너비·높이가 같은지 저장 전에 확인한다. 빈 배열과 한 장 입력은 허용한다.
+
+### 중단 (`signal?: AbortSignal`)
+
+- 선택 옵션이다. 넘기지 않으면 동작과 결과가 지금과 같다.
+- 신호가 abort되면 실행 중인 ffmpeg·ffprobe에 SIGTERM을 보낸다. 2000 ms 뒤에도 살아 있으면 SIGKILL을 보낸다.
+- 같은 프로세스 안의 계산은 확인 지점에서 멈춘다. 확인 지점은 입력 해석·메타데이터·추출·분석·선택·시트·결과 쓰기의 각 단계 사이다. 분할 경로에서는 각 세그먼트를 시작하기 전에도 확인하고, 분석에서는 각 배치를 시작하기 전에 확인한다.
+- 중단이면 시작한 도구와 세그먼트가 모두 끝난 뒤 `signal.reason`을 그대로 reject 값으로 쓴다. 기본 reason은 `name === "AbortError"`인 `DOMException`이고, 호출자가 준 reason은 Error가 아니어도 감싸지 않는다.
+- debug가 아니면 중단에서도 작업 공간을 지운다. 정리 오류는 reject 값을 바꾸지 않는다(`cleanupWorkspace`는 삭제 오류를 삼킨다).
+- 이미 abort된 신호로 호출하면 옵션 검증 뒤 작업 공간도 도구도 만들지 않고 reject한다.
+- 마지막 확인 지점은 결과 쓰기 직전이다. 결과 쓰기가 시작된 뒤의 abort는 반영되지 않고 실행은 결과를 반환한다.
+- 라이브러리 API 전용이다. Worker 옵션(`SieveWorkerOptions`)은 구조화 복제가 되지 않는 `signal`을 받지 않으므로 CLI 동작은 바뀌지 않는다.
 
 ### ProcessContext 시간 필드
 
@@ -87,6 +99,15 @@
 - [ ] debug 모드가 아니면 실행 종료 시 임시 workspace가 남지 않는다.
 - [ ] debug 모드에서는 workspace가 보존된다.
 
+### abort-signal — 실행 중단
+
+- [ ] `signal`을 넘기지 않으면 결과가 이전과 같다.
+- [ ] 실행 중 abort하면 짧은 시간 안에 reject되고 ffmpeg·ffprobe 자식 프로세스가 남지 않는다.
+- [ ] abort 뒤 임시 workspace가 남지 않으며, 분할 경로에서도 같다.
+- [ ] reject 값은 `signal.reason`이다. 기본은 `AbortError` `DOMException`이다.
+- [ ] 이미 abort된 신호로 호출하면 도구를 띄우지 않고 reject한다.
+- [ ] 정리 오류가 중단 사유를 덮지 않는다.
+
 ## Last Updated
 
-2026-09-18
+이 문서는 Requirements, API Contracts, Acceptance Criteria 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.

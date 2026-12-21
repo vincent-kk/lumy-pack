@@ -74,4 +74,4 @@
 
 ## Last Updated
 
-2026-09-18
+이 문서는 Requirements, API Contracts, Acceptance Criteria 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.

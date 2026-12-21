@@ -10,7 +10,7 @@
 
 - `createWorkspace(sessionId: string): Promise<string>` — `getTempWorkspaceDir(sessionId)`(임시 루트 + `scene-sieve-` 접두사) 경로를 만들고 돌려준다.
 - `createSegmentWorkspace(workspacePath, segmentIndex): Promise<string>` — 상위 workspace 아래 세그먼트 전용 하위 디렉터리를 만든다.
-- `cleanupWorkspace(workspacePath): Promise<void>` — `rm -rf` 의미로 삭제한다. 없는 경로에서도 실패하지 않는다.
+- `cleanupWorkspace(workspacePath): Promise<void>` — `rm -rf` 의미로 삭제한다. 없는 경로에서도 실패하지 않는다. 삭제 오류는 삼키고 reject하지 않는다. orchestrator와 segmenter의 `finally`는 이 계약에 기대므로, 정리 오류가 중단 사유나 단계 오류를 덮지 않는다.
 - `cleanupStaleWorkspaces(): Promise<void>` — 임시 루트에서 접두사가 맞고 수정 시각이 1시간을 넘은 디렉터리를 삭제한다. CLI가 시작 시 호출하며 `core/index.ts`에서 named re-export한다. 개별 삭제 실패는 전체를 중단시키지 않는다.
 
 ### 입력 스테이징
@@ -33,6 +33,7 @@
 
 - `createWorkspace`가 돌려준 경로는 임시 루트 아래 `scene-sieve-<sessionId>`이며 존재한다.
 - `cleanupWorkspace`는 존재하지 않는 경로에서 예외 없이 완료된다.
+- `cleanupWorkspace`는 `rm`이 실패해도 reject하지 않는다. 그래서 중단된 실행은 정리 오류가 아니라 `signal.reason`으로 reject한다.
 - `cleanupStaleWorkspaces`는 접두사가 다른 디렉터리와 1시간 이내에 수정된 디렉터리를 남긴다.
 
 ### output-replace — 파일 모드 출력 교체
@@ -48,4 +49,4 @@
 
 ## Last Updated
 
-2026-09-18
+이 문서는 Requirements, API Contracts, Acceptance Criteria 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.

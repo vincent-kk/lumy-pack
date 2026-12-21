@@ -300,6 +300,7 @@ interface SieveOptionsBase {
   includeEdges?: boolean; // Candidate edge diagnostics (default: false)
   debug?: boolean; // Preserve temp workspace (default: false)
   onProgress?: (phase: ProgressPhase, percent: number) => void;
+  signal?: AbortSignal; // Cancels the run (see 중단)
 }
 
 type SieveOptions = SieveOptionsBase & SieveInput;
@@ -318,6 +319,7 @@ type SieveOptions = SieveOptionsBase & SieveInput;
 | `iouThreshold` | 유한 [0, 1] |
 | `sheet` | boolean 또는 `SheetOptions`: columns 정수 ≥ 1, tileWidth 정수 ≥ 16, maxTiles 정수 ≥ 2, label boolean. 기본 false; 활성 기본값 4·320·40·true |
 | `includeEdges` | boolean, 기본 false |
+| `signal` | `AbortSignal`. 다른 값은 `INVALID_INPUT`으로 거부 |
 
 frames 입력은 모든 이미지의 너비·높이가 같아야 합니다. 빈 배열과 한 장 입력은 허용합니다.
 
@@ -360,6 +362,42 @@ const result = await extractScenes({
   },
 });
 ```
+
+### 중단
+
+`signal`에 `AbortSignal`을 넘기면 실행을 멈출 수 있습니다. `signal`을 넘기지 않으면 결과는 지금과 같습니다.
+
+```typescript
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 60_000);
+
+try {
+  const result = await extractScenes({
+    mode: 'file',
+    inputPath: './video.mp4',
+    signal: controller.signal,
+  });
+} catch (error) {
+  if (controller.signal.aborted && error === controller.signal.reason) {
+    // 중단됨: ffmpeg·ffprobe 프로세스와 임시 작업 공간이 남지 않습니다.
+  } else {
+    throw error;
+  }
+} finally {
+  clearTimeout(timer);
+}
+```
+
+신호가 abort되면 다음과 같이 동작합니다.
+
+- 실행 중인 ffmpeg·ffprobe 프로세스에 SIGTERM을 보냅니다. 2초 뒤에도 살아 있는 프로세스에는 SIGKILL을 보냅니다.
+- 같은 프로세스 안의 작업은 다음 확인 지점에서 멈춥니다. 확인 지점은 단계 사이(입력·메타데이터·추출·분석·선택·컨택트 시트·결과 쓰기), 분할된 영상의 각 세그먼트 시작 전, 프레임 쌍 10개 단위인 각 분석 배치 시작 전입니다.
+- 시작한 도구와 세그먼트가 모두 멈춘 뒤 reject합니다. reject 값은 `signal.reason` 그 자체입니다. 기본값은 이름이 `AbortError`인 `DOMException`이고, `controller.abort(reason)`에 넘긴 값은 `Error`가 아니어도 감싸지 않고 그대로 전달합니다.
+- `debug`가 아니면 임시 작업 공간을 지웁니다. 정리 중 오류가 나도 reject 값은 중단 사유 그대로입니다.
+- 이미 abort된 신호로 호출하면 옵션 검증 뒤 작업 공간도 도구도 만들지 않고 바로 reject합니다.
+- 결과 쓰기가 시작된 뒤에 온 abort는 반영되지 않으며, 호출은 결과를 반환합니다.
+
+`signal`은 라이브러리 API 전용이며 CLI는 사용하지 않습니다.
 
 ## 출력 메타데이터
 

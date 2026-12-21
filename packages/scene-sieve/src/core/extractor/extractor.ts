@@ -3,13 +3,14 @@ import { join } from 'node:path';
 
 import { path as ffprobePath } from '@ffprobe-installer/ffprobe';
 import { filter, map } from '@winglet/common-utils';
-import { execa } from 'execa';
 import ffmpegPath from 'ffmpeg-static';
 
 import { FRAME_FILENAME_PATTERN } from '../constants/workspace-layout.js';
 import type { FrameNode, ProcessContext } from '../../types/index.js';
 import { logger } from '../../logging/logger.js';
 import { ensureDir, fileExists } from '../utils/filesystem/paths.js';
+
+import { runMediaTool } from './subprocess/run-media-tool.js';
 
 export interface FFprobeMetadata {
   format?: {
@@ -24,10 +25,15 @@ export interface FFprobeMetadata {
 /**
  * Extract frames from video/GIF using FFmpeg.
  * @param ctx Pipeline context; records effectiveFps and sourceDurationSec for video input.
+ * @param signal Optional abort signal that terminates ffprobe and FFmpeg.
  * @returns Extracted candidates, or the unchanged input array in frames mode.
- * @throws When the input is missing, metadata has no video stream, or FFmpeg fails.
+ * @throws `signal.reason` once the signal is aborted; otherwise when the input is missing,
+ *   metadata has no video stream, or FFmpeg fails.
  */
-export async function extractFrames(ctx: ProcessContext): Promise<FrameNode[]> {
+export async function extractFrames(
+  ctx: ProcessContext,
+  signal?: AbortSignal,
+): Promise<FrameNode[]> {
   if (ctx.options.mode === 'frames') {
     ctx.effectiveFps = 1;
     return ctx.frames;
@@ -47,10 +53,12 @@ export async function extractFrames(ctx: ProcessContext): Promise<FrameNode[]> {
   }
 
   // Use ffprobe to determine format and duration instead of extension check
-  const metadata = await getVideoMetadata(inputPath).catch((err) => {
+  const metadata = await getVideoMetadata(inputPath, signal).catch((err) => {
     logger.debug(`ffprobe failed: ${err.message}`);
     return null;
   });
+  // The catch above turns every ffprobe failure into missing metadata; a cancellation must not.
+  signal?.throwIfAborted();
 
   if (!metadata || !metadata.format) {
     throw new Error(`Could not read file metadata: ${inputPath}`);
@@ -92,6 +100,7 @@ export async function extractFrames(ctx: ProcessContext): Promise<FrameNode[]> {
     effectiveFps,
     scale,
     frameLimit,
+    signal,
   );
 
   ctx.emitProgress(100);
@@ -106,7 +115,9 @@ export async function extractFrames(ctx: ProcessContext): Promise<FrameNode[]> {
  * @param fps Positive effective sampling frequency.
  * @param scale Output image height.
  * @param frameLimit Maximum number of output frames.
- * @returns Candidates with local output-grid timestamps; rejects on extraction failure.
+ * @param signal Optional abort signal that terminates FFmpeg.
+ * @returns Candidates with local output-grid timestamps; rejects on extraction failure,
+ *   or with `signal.reason` once the signal is aborted.
  */
 async function extractByFps(
   inputPath: string,
@@ -114,10 +125,11 @@ async function extractByFps(
   fps: number,
   scale: number,
   frameLimit: number,
+  signal?: AbortSignal,
 ): Promise<FrameNode[]> {
   const outputPattern = join(outputDir, FRAME_FILENAME_PATTERN);
 
-  await execa(ffmpegPath!, [
+  await runMediaTool(ffmpegPath!, [
     '-i',
     inputPath,
     '-vf',
@@ -127,15 +139,23 @@ async function extractByFps(
     '-frames:v',
     String(frameLimit),
     outputPattern,
-  ]);
+  ], signal);
 
   return buildFrameList(outputDir, fps);
 }
 
+/**
+ * Read container and stream metadata through the bundled ffprobe.
+ * @param inputPath Readable media file.
+ * @param signal Optional abort signal that terminates ffprobe.
+ * @returns The parsed ffprobe JSON document, unchanged.
+ * @throws When ffprobe fails or prints invalid JSON, or `signal.reason` once the signal is aborted.
+ */
 export async function getVideoMetadata(
   inputPath: string,
+  signal?: AbortSignal,
 ): Promise<FFprobeMetadata> {
-  const { stdout } = await execa(ffprobePath, [
+  const stdout = await runMediaTool(ffprobePath, [
     '-v',
     'quiet',
     '-print_format',
@@ -143,7 +163,7 @@ export async function getVideoMetadata(
     '-show_format',
     '-show_streams',
     inputPath,
-  ]);
+  ], signal);
   return JSON.parse(stdout) as FFprobeMetadata;
 }
 
@@ -182,7 +202,9 @@ async function buildFrameList(
  * @param startTime - Start time in seconds
  * @param duration - Duration in seconds to extract
  * @param frameLimit - Positive output limit; defaults to the range's grid capacity
+ * @param signal - Optional abort signal that terminates FFmpeg
  * @returns Array of FrameNode with segment-local timestamps (starting from 0)
+ * @throws When FFmpeg fails, or `signal.reason` once the signal is aborted
  */
 export async function extractFramesForRange(
   inputPath: string,
@@ -192,10 +214,11 @@ export async function extractFramesForRange(
   startTime: number,
   duration: number,
   frameLimit: number = Math.ceil(duration * fps),
+  signal?: AbortSignal,
 ): Promise<FrameNode[]> {
   const outputPattern = join(outputDir, FRAME_FILENAME_PATTERN);
 
-  await execa(ffmpegPath!, [
+  await runMediaTool(ffmpegPath!, [
     '-ss',
     String(startTime),
     '-i',
@@ -209,7 +232,7 @@ export async function extractFramesForRange(
     '-frames:v',
     String(frameLimit),
     outputPattern,
-  ]);
+  ], signal);
 
   return buildFrameList(outputDir, fps);
 }

@@ -15,12 +15,13 @@ const mockSetDebugMode = vi.fn();
 const mockShouldSegment = vi.fn();
 const mockRunSegmentedPipeline = vi.fn();
 const mockRenderContactSheet = vi.fn();
+const mockSharpMetadata = vi.fn(async () => ({ width: 101, height: 67 }));
 
 vi.mock('../../core/utils/sheet/render-contact-sheet.js', () => ({ renderContactSheet: mockRenderContactSheet }));
 
 vi.mock('sharp', () => ({
   default: vi.fn(() => ({
-    metadata: async () => ({ width: 101, height: 67 }),
+    metadata: mockSharpMetadata,
   })),
 }));
 
@@ -311,5 +312,108 @@ describe('runPipeline', () => {
     expect(mockRunSegmentedPipeline).toHaveBeenCalledTimes(1);
     expect(mockExtractFrames).not.toHaveBeenCalled();
     expect(result).toBe(mockResult);
+  });
+});
+
+describe('runPipeline abort', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaultMocks('file');
+  });
+
+  it('rejects an already aborted signal before creating a workspace or delegating', async () => {
+    mockShouldSegment.mockReturnValue(true);
+    const controller = new AbortController();
+    controller.abort();
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    const run = runPipeline({ mode: 'file', inputPath: '/input.mp4', signal: controller.signal });
+
+    await expect(run).rejects.toBe(controller.signal.reason);
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockCreateWorkspace).not.toHaveBeenCalled();
+    expect(mockRunSegmentedPipeline).not.toHaveBeenCalled();
+    expect(mockExtractFrames).not.toHaveBeenCalled();
+  });
+
+  it('forwards the signal to the extraction and analysis stages', async () => {
+    const { signal } = new AbortController();
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    await runPipeline({ mode: 'file', inputPath: '/input.mp4', signal });
+
+    expect(mockExtractFrames.mock.calls[0][1]).toBe(signal);
+    expect(mockAnalyzeFrames.mock.calls[0][1]).toBe(signal);
+  });
+
+  it('stops at the next checkpoint when aborted during extraction and still cleans up', async () => {
+    const controller = new AbortController();
+    mockExtractFrames.mockImplementation(async () => {
+      controller.abort();
+      return mockFrames;
+    });
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    const rejection = await runPipeline({ mode: 'file', inputPath: '/input.mp4', signal: controller.signal })
+      .catch((error: unknown) => error);
+
+    expect(rejection).toBe(controller.signal.reason);
+    expect(rejection).toMatchObject({ name: 'AbortError' });
+    expect(mockAnalyzeFrames).not.toHaveBeenCalled();
+    expect(mockCleanupWorkspace).toHaveBeenCalledWith('/tmp/ws');
+  });
+
+  it('rejects with a non-Error caller reason unchanged', async () => {
+    const controller = new AbortController();
+    const reason = { code: 'CALLER_STOP' };
+    mockAnalyzeFrames.mockImplementation(async (_ctx: ProcessContext, signal?: AbortSignal) => {
+      controller.abort(reason);
+      signal?.throwIfAborted();
+      return { edges: mockEdges, animations: [], analysisResolution: { width: 50, height: 33 } };
+    });
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    await expect(
+      runPipeline({ mode: 'file', inputPath: '/input.mp4', signal: controller.signal }),
+    ).rejects.toBe(reason);
+  });
+
+  it('does not write output when aborted while the contact sheet renders', async () => {
+    const sheet = { columns: 4, tileWidth: 320, maxTiles: 40, label: true };
+    mockResolveOptions.mockReturnValue({ ...defaultResolvedOptions, sheet });
+    const controller = new AbortController();
+    mockRenderContactSheet.mockImplementation(async () => {
+      controller.abort();
+      return {
+        buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+        metadata: { fileName: 'sheet.jpg', columns: 3, tileWidth: 320, tileHeight: 212, frameIds: [1, 2, 3], sampled: false },
+      };
+    });
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    const rejection = await runPipeline({ mode: 'file', inputPath: '/input.mp4', sheet: true, signal: controller.signal })
+      .catch((error: unknown) => error);
+
+    expect(rejection).toBe(controller.signal.reason);
+    expect(mockRenderContactSheet).toHaveBeenCalledTimes(1);
+    expect(mockFinalizeOutput).not.toHaveBeenCalled();
+  });
+
+  it('does not render the contact sheet when aborted while output dimensions are read', async () => {
+    const sheet = { columns: 4, tileWidth: 320, maxTiles: 40, label: true };
+    mockResolveOptions.mockReturnValue({ ...defaultResolvedOptions, sheet });
+    const controller = new AbortController();
+    mockSharpMetadata.mockImplementationOnce(async () => {
+      controller.abort();
+      return { width: 101, height: 67 };
+    });
+    const { runPipeline } = await import('../../core/orchestrator/orchestrator.js');
+
+    const rejection = await runPipeline({ mode: 'file', inputPath: '/input.mp4', sheet: true, signal: controller.signal })
+      .catch((error: unknown) => error);
+
+    expect(rejection).toBe(controller.signal.reason);
+    expect(mockRenderContactSheet).not.toHaveBeenCalled();
+    expect(mockFinalizeOutput).not.toHaveBeenCalled();
   });
 });
