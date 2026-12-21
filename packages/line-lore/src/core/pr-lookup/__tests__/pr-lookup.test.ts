@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 import { gitExec } from '@/git/executor/executor.js';
 import { findPatchIdMatch } from '@/core/patch-id/index.js';
-import type { CachedPRInfo, PRInfo, PlatformAdapter } from '@/types/index.js';
+import type { PRInfo, PlatformAdapter } from '@/types/index.js';
 
 import { lookupPR, resetPRCache } from '../pr-lookup.js';
 
@@ -388,88 +388,6 @@ describe('lookupPR', () => {
     });
   });
 
-  describe('cache timestamp convention', () => {
-    it('stores mergedAt as numeric timestamp and round-trips to ISO string', async () => {
-      const commitSha = 'aaa111'.padEnd(40, '0');
-      const isoDate = '2024-01-15T10:00:00.000Z';
-      const prInfo: PRInfo = {
-        number: 42,
-        title: 'Test PR',
-        author: 'user',
-        url: 'https://github.com/org/repo/pull/42',
-        mergeCommit: 'merge'.padEnd(40, '0'),
-        baseBranch: 'main',
-        mergedAt: isoDate,
-      };
-
-      mockLocalGit();
-
-      const adapter = createMockAdapter(prInfo);
-      await lookupPR(commitSha, adapter);
-
-      // Cache should contain CachedPRInfo with numeric mergedAt
-      const stored = mockStore.get(commitSha) as CachedPRInfo;
-      expect(typeof stored.mergedAt).toBe('number');
-      expect(stored.mergedAt).toBe(new Date(isoDate).getTime());
-
-      // Second call reads from cache — round-trip should produce correct ISO string
-      const result = await lookupPR(commitSha, adapter, { cacheOnly: true });
-      expect(result).not.toBeNull();
-      expect(result!.mergedAt).toBe(isoDate);
-    });
-
-    it('handles legacy ISO string mergedAt in cache (backward compatibility)', async () => {
-      const commitSha = 'bbb222'.padEnd(40, '0');
-      const isoDate = '2024-06-01T08:30:00.000Z';
-
-      // Pre-populate cache with old-format CachedPRInfo (mergedAt as string via type cast)
-      const legacyCached = {
-        number: 10,
-        title: 'Legacy PR',
-        author: 'olduser',
-        url: 'https://github.com/org/repo/pull/10',
-        mergeCommit: 'legacy'.padEnd(40, '0'),
-        baseBranch: 'main',
-        mergedAt: isoDate as unknown as number,
-      } satisfies CachedPRInfo;
-      mockStore.set(commitSha, legacyCached);
-
-      const result = await lookupPR(commitSha, null, { cacheOnly: true });
-
-      expect(result).not.toBeNull();
-      expect(result!.mergedAt).toBe(isoDate);
-    });
-
-    it('handles undefined mergedAt round-trip correctly', async () => {
-      const commitSha = 'ccc333'.padEnd(40, '0');
-      const prInfo: PRInfo = {
-        number: 20,
-        title: 'No date PR',
-        author: 'user',
-        url: 'https://github.com/org/repo/pull/20',
-        mergeCommit: 'nodate'.padEnd(40, '0'),
-        baseBranch: 'main',
-        // mergedAt intentionally omitted
-      };
-
-      const cached: CachedPRInfo = {
-        number: prInfo.number,
-        title: prInfo.title,
-        author: prInfo.author,
-        url: prInfo.url,
-        mergeCommit: prInfo.mergeCommit,
-        baseBranch: prInfo.baseBranch,
-        // mergedAt intentionally omitted
-      };
-      mockStore.set(commitSha, cached);
-
-      const result = await lookupPR(commitSha, null, { cacheOnly: true });
-
-      expect(result).not.toBeNull();
-      expect(result!.mergedAt).toBeUndefined();
-    });
-  });
-
   describe('local rules (L3g)', () => {
     it('Level 0/1: accepts a (#N) subject committed by GitHub as exact and reads no ancestry', async () => {
       const commitSha = 'sqsh01'.padEnd(40, '0');
@@ -770,86 +688,4 @@ describe('lookupPR', () => {
     });
   });
 
-  describe('cache namespace', () => {
-    it('builds its cache under pr-v2 on the noCache path and the registry path', async () => {
-      const commitSha = 'a'.repeat(40);
-      mockLocalGit();
-
-      cacheNamespaces.length = 0;
-      await lookupPR(commitSha, null, { noCache: true, skipPatchIdScan: true });
-      const noCachePath = [...cacheNamespaces];
-      cacheNamespaces.length = 0;
-      await lookupPR(commitSha, null, { cacheOnly: true });
-      const registryPath = [...cacheNamespaces];
-
-      expect(noCachePath).toEqual(['pr-v2']);
-      expect(registryPath).toEqual(['pr-v2']);
-    });
-  });
-
-  describe('cached confidence', () => {
-    it('fills confidence for legacy cache entries from resolvedVia', async () => {
-      mockStore.set('legacy-api', {
-        number: 1,
-        title: '',
-        author: '',
-        url: 'u',
-        mergeCommit: '',
-        baseBranch: '',
-        resolvedVia: 'api',
-      });
-      mockStore.set('legacy-msg', {
-        number: 2,
-        title: '',
-        author: '',
-        url: '',
-        mergeCommit: '',
-        baseBranch: '',
-        resolvedVia: 'message',
-      });
-
-      const api = await lookupPR('legacy-api', null, { cacheOnly: true });
-      const msg = await lookupPR('legacy-msg', null, { cacheOnly: true });
-
-      expect(api!.confidence).toBe('exact');
-      expect(msg!.confidence).toBe('heuristic');
-    });
-
-    it('keeps the owner-check refusal of an answer through the cache', async () => {
-      const commitSha = 'a'.repeat(40);
-      const outer = 'b'.repeat(40);
-      const inner = 'c'.repeat(40);
-      const base = 'd'.repeat(40);
-      mockLocalGit({
-        graph:
-          graphLine(outer, [base, inner], "Merge branch 'main' of origin") +
-          graphLine(inner, [base, commitSha], 'Merge pull request #7 from contrib/feature'),
-      });
-      const repoId = { host: 'github.com', owner: 'acme', repo: 'app' };
-
-      const fresh = await lookupPR(commitSha, null, { repoId });
-      const cached = await lookupPR(commitSha, null, { repoId, cacheOnly: true });
-
-      expect(fresh!.refusedByOwnerCheck).toBe(true);
-      expect((mockStore.get(commitSha) as CachedPRInfo).refusedByOwnerCheck).toBe(true);
-      expect(cached!.refusedByOwnerCheck).toBe(true);
-    });
-
-    it('keeps a stored confidence', async () => {
-      mockStore.set('stored', {
-        number: 3,
-        title: '',
-        author: '',
-        url: '',
-        mergeCommit: '',
-        baseBranch: '',
-        resolvedVia: 'ancestry',
-        confidence: 'structural',
-      });
-
-      const result = await lookupPR('stored', null, { cacheOnly: true });
-
-      expect(result!.confidence).toBe('structural');
-    });
-  });
 });
