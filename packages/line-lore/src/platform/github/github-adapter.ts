@@ -55,10 +55,7 @@ export class GitHubAdapter implements PlatformAdapter {
     }
   }
 
-  async getPRForCommit(
-    sha: string,
-    options?: { preferredBase?: string },
-  ): Promise<PRInfo | null> {
+  async getPRForCommit(sha: string): Promise<PRInfo | null> {
     if (this.scheduler.isRateLimited()) return null;
 
     try {
@@ -79,14 +76,7 @@ export class GitHubAdapter implements PlatformAdapter {
       const prs = JSON.parse(result.stdout);
       if (!isArray(prs) || prs.length === 0) return null;
 
-      // Pick the best PR: prefer preferredBase match, then oldest (most direct)
-      let data = prs[0];
-      if (options?.preferredBase) {
-        const preferred = prs.find(
-          (pr: Record<string, unknown>) => pr.base === options.preferredBase,
-        );
-        if (preferred) data = preferred;
-      }
+      const data = prs[0];
 
       return {
         number: data.number,

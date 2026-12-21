@@ -53,10 +53,7 @@ export class GitLabAdapter implements PlatformAdapter {
     }
   }
 
-  async getPRForCommit(
-    sha: string,
-    options?: { preferredBase?: string },
-  ): Promise<PRInfo | null> {
+  async getPRForCommit(sha: string): Promise<PRInfo | null> {
     if (this.scheduler.isRateLimited()) return null;
 
     try {
@@ -86,14 +83,7 @@ export class GitLabAdapter implements PlatformAdapter {
 
       if (mergedMRs.length === 0) return null;
 
-      // Pick the best MR: prefer preferredBase match, then oldest (most direct)
-      let mr = mergedMRs[0];
-      if (options?.preferredBase) {
-        const preferred = mergedMRs.find(
-          (m) => m.target_branch === options.preferredBase,
-        );
-        if (preferred) mr = preferred;
-      }
+      const mr = mergedMRs[0];
 
       return {
         number: mr.iid as number,

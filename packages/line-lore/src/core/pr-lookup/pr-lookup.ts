@@ -87,8 +87,6 @@ export interface PRLookupOptions extends GitExecOptions {
   repoId?: RepoIdentity;
   /** Skip Strategy 5 (patch-id scan) — set automatically for partial clone environments */
   skipPatchIdScan?: boolean;
-  /** Preferred base branch for PR selection — when multiple PRs match, prefer the one targeting this branch */
-  preferredBase?: string;
   /** Platform type for platform-aware merge message parsing */
   platform?: string;
 }
@@ -120,11 +118,8 @@ export async function lookupPR(
   if (options?.cacheOnly) return null;
 
   // Strategy 2: API direct lookup (ground truth — try first at Level 2)
-  const prSelectOptions = options?.preferredBase
-    ? { preferredBase: options.preferredBase }
-    : undefined;
   if (adapter) {
-    const directPR = await adapter.getPRForCommit(commitSha, prSelectOptions);
+    const directPR = await adapter.getPRForCommit(commitSha);
     if (directPR?.mergedAt) {
       const result: PRLookupResult = { ...directPR, resolvedVia: 'api' };
       await cache.set(commitSha, toCachedPR(result));
@@ -155,7 +150,6 @@ export async function lookupPR(
       if (adapter) {
         const prInfo = await adapter.getPRForCommit(
           candidate.mergeCommitSha,
-          prSelectOptions,
         );
         if (prInfo?.mergedAt) {
           mergeBasedPR = { ...prInfo, resolvedVia: 'ancestry' };
@@ -181,7 +175,6 @@ export async function lookupPR(
     if (adapter) {
       const mergeCommitPR = await adapter.getPRForCommit(
         candidate.mergeCommitSha,
-        prSelectOptions,
       );
       if (mergeCommitPR?.mergedAt) {
         mergeBasedPR = { ...mergeCommitPR, resolvedVia: 'ancestry' };

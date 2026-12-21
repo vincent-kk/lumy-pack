@@ -10,7 +10,8 @@ import {
 } from '../helpers/mock-platform.js';
 import { RepoBuilder } from '../helpers/repo-builder.js';
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -293,10 +294,7 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
     expect(prNode!.prNumber).toBe(42);
 
     // Verify API was called with the blame commit SHA (Strategy 2: API direct)
-    expect(adapter.getPRForCommit).toHaveBeenCalledWith(
-      commitC,
-      expect.objectContaining({ preferredBase: 'main' }),
-    );
+    expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitC);
   });
 
   it('FP-1: squash merge + branch reuse — does not return later branch PR', async () => {

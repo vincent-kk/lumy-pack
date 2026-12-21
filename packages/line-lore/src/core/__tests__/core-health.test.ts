@@ -12,7 +12,8 @@ vi.mock('@/git/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 

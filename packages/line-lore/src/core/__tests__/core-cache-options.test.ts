@@ -27,7 +27,8 @@ vi.mock('@/git/health.js', () => ({
   checkGitHealth: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -184,8 +185,6 @@ describe('trace() — noCache option', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // branch detection (rev-parse --abbrev-ref HEAD)
-    mockGitExec.mockResolvedValueOnce(gitOk('main'));
     // findMergeCommit (first-parent) — finds merge commit
     mockGitExec.mockResolvedValueOnce(
       gitOk(
@@ -221,8 +220,6 @@ describe('trace() — noCache option', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // branch detection (rev-parse --abbrev-ref HEAD)
-    mockGitExec.mockResolvedValueOnce(gitOk('main'));
     mockGitExec.mockResolvedValueOnce(gitEmpty());
 
     await trace({ file: 'src/foo.ts', line: 1, noCache: true });

@@ -45,10 +45,14 @@ export interface RateLimitInfo {
 export interface PlatformAdapter {
   readonly platform: PlatformType;
   checkAuth(): Promise<AuthStatus>;
-  getPRForCommit(
-    sha: string,
-    options?: { preferredBase?: string },
-  ): Promise<PRInfo | null>;
+  /**
+   * Finds the pull request that introduced a commit.
+   *
+   * @param sha - Full commit hash to look up.
+   * @returns The merged PR with the earliest `merged_at`, or null when none
+   * is merged, the platform is rate limited, or the request fails.
+   */
+  getPRForCommit(sha: string): Promise<PRInfo | null>;
   getPRCommits(prNumber: number): Promise<string[]>;
   getLinkedIssues(prNumber: number): Promise<IssueInfo[]>;
   getLinkedPRs(issueNumber: number): Promise<PRInfo[]>;

@@ -199,7 +199,7 @@ describe('lookupPR', () => {
       expect(result).not.toBeNull();
       expect(result!.number).toBe(77);
       // API was called with the blame commit SHA (direct lookup)
-      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha, undefined);
+      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
       // findMergeCommit was NOT called (ancestry skipped)
       expect(mockGitExec).not.toHaveBeenCalled();
     });
@@ -242,7 +242,7 @@ describe('lookupPR', () => {
 
       expect(result).not.toBeNull();
       // API direct was tried first (called with commitSha)
-      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha, undefined);
+      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
       // Then ancestry fallback was used
       expect(mockGitExec).toHaveBeenCalled();
     });
@@ -279,16 +279,13 @@ describe('lookupPR', () => {
     });
   });
 
-  describe('preferredBase PR selection', () => {
-    it('without preferredBase: oldest PR selected (FP-6 fix)', async () => {
+  describe('PR selection is left to the adapter', () => {
+    it('asks the adapter with the commit only and returns its earliest-merged PR', async () => {
       const commitSha = 'fpbase01'.padEnd(40, '0');
 
-      // Adapter returns PR — getPRForCommit is called in Strategy 2
-      // The adapter mock returns the same PR for all calls,
-      // but this test verifies preferredBase=undefined is passed
       const prInfo: PRInfo = {
         number: 10,
-        title: 'Feature PR (oldest)',
+        title: 'Feature PR (earliest merged)',
         author: 'dev',
         url: 'https://github.com/org/repo/pull/10',
         mergeCommit: 'merge10'.padEnd(40, '0'),
@@ -302,11 +299,10 @@ describe('lookupPR', () => {
 
       expect(result).not.toBeNull();
       expect(result!.number).toBe(10);
-      // Without preferredBase, adapter is called with undefined options
-      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha, undefined);
+      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
     });
 
-    it('with preferredBase: matching PR selected (FP-9 Case B fix)', async () => {
+    it('returns a PR targeting a release branch without any branch hint', async () => {
       const commitSha = 'fpbase02'.padEnd(40, '0');
 
       const prInfo: PRInfo = {
@@ -321,16 +317,11 @@ describe('lookupPR', () => {
 
       const adapter = createMockAdapter(prInfo);
 
-      const result = await lookupPR(commitSha, adapter, {
-        preferredBase: 'release/1',
-      });
+      const result = await lookupPR(commitSha, adapter);
 
       expect(result).not.toBeNull();
       expect(result!.number).toBe(15);
-      // preferredBase is forwarded to adapter
-      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha, {
-        preferredBase: 'release/1',
-      });
+      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
     });
   });
 
@@ -617,7 +608,7 @@ describe('lookupPR', () => {
       expect(result!.mergeCommit).toBe(commitSha);
       // getPRForCommit called exactly once (Strategy 2 only), not duplicated in Strategy 4
       expect(adapter.getPRForCommit).toHaveBeenCalledTimes(1);
-      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha, undefined);
+      expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitSha);
     });
 
     it('deep mode falls through to Strategy 4 when mergeBasedPR has no mergedAt', async () => {

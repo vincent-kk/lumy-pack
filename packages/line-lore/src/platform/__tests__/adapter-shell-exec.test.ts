@@ -151,3 +151,42 @@ describe('GitLabSelfHostedAdapter uses shellExec with glab command', () => {
     );
   });
 });
+
+describe('regression D4: getPRForCommit picks the earliest merged PR regardless of branch', () => {
+  let mockShellExec: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    mockShellExec = await getShellExecMock();
+    mockShellExec.mockReset();
+  });
+
+  it('GitHubAdapter returns #11 (develop, merged first) over #20 (main)', async () => {
+    mockShellExec.mockResolvedValueOnce({
+      stdout: JSON.stringify([
+        { number: 11, title: 'a', user: 'u', html_url: 'u11', base: 'develop', merged_at: '2024-01-01T00:00:00Z' },
+        { number: 20, title: 'b', user: 'u', html_url: 'u20', base: 'main', merged_at: '2024-02-01T00:00:00Z' },
+      ]),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const pr = await new GitHubAdapter({ hostname: 'github.com' }).getPRForCommit('abc');
+
+    expect(pr?.number).toBe(11);
+  });
+
+  it('GitLabAdapter returns !11 (develop, merged first) over !20 (main)', async () => {
+    mockShellExec.mockResolvedValueOnce({
+      stdout: JSON.stringify([
+        { iid: 20, title: 'b', state: 'merged', merged_at: '2024-02-01T00:00:00Z', target_branch: 'main' },
+        { iid: 11, title: 'a', state: 'merged', merged_at: '2024-01-01T00:00:00Z', target_branch: 'develop' },
+      ]),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const pr = await new GitLabAdapter({ hostname: 'gitlab.com' }).getPRForCommit('abc');
+
+    expect(pr?.number).toBe(11);
+  });
+});

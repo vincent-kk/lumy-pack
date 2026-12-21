@@ -27,7 +27,8 @@ vi.mock('@/git/health.js', () => ({
   checkGitHealth: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -168,19 +169,17 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // Call 4: branch detection (rev-parse --abbrev-ref HEAD)
-    mockGitExec.mockResolvedValueOnce(gitOk('main'));
-    // Call 5: git log --merges --ancestry-path (findMergeCommit)
+    // Call 4: git log --merges --ancestry-path (findMergeCommit)
     mockGitExec.mockResolvedValueOnce(
       gitOk(
         `${MERGE_SHA} ${PARENT1} ${PARENT2} Merge pull request #42 from feature/my-feature\n`,
       ),
     );
-    // Call 6: isAncestor(target, firstParent) → not ancestor (exit code 1)
+    // Call 5: isAncestor(target, firstParent) → not ancestor (exit code 1)
     mockGitExec.mockResolvedValueOnce(
       Promise.resolve({ stdout: '', stderr: '', exitCode: 1 }),
     );
-    // Call 7: isAncestor(target, secondParent) → is ancestor (exit code 0)
+    // Call 6: isAncestor(target, secondParent) → is ancestor (exit code 0)
     mockGitExec.mockResolvedValueOnce(
       Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
     );
@@ -327,7 +326,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(gitOk(blameOutput));
     // Call 2: git blame (change: dual-blame cross-validation)
     mockGitExec.mockResolvedValueOnce(gitOk(blameOutput));
-    // Call 3+: getCosmeticDiff for SHA_A and SHA_B, branch detection, findMergeCommit, etc.
+    // Call 3+: getCosmeticDiff for SHA_A and SHA_B, findMergeCommit, etc.
     mockGitExec.mockResolvedValue(gitEmpty());
 
     const result = await trace({ file: 'src/foo.ts', line: 1, endLine: 3 });
