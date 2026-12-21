@@ -13,7 +13,7 @@
 ### Always do
 
 - 형식 함수는 입력 결과만 읽고 문자열을 돌려준다
-- output 밖의 소비자는 `output/index.ts`를 거친다
+- output 밖의 소비자는 `../index.ts`를 거친다
 
 ### Ask first
 
@@ -22,4 +22,4 @@
 ### Never do
 
 - 출력 함수 안에서 git이나 플랫폼 호출
-- `src/version.ts`를 직접 가져와 버전 읽기
+- `../../version.ts`를 직접 가져와 버전 읽기
