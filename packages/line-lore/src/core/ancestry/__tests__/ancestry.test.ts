@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 import { gitExec } from '@/git/executor/executor.js';
 
+import { chooseBaseRef } from '../git-reads/choose-base-ref.js';
+import { extractPRFromMergeMessage } from '../git-reads/extract-pr-from-merge-message.js';
+import { isAncestorOrEqual } from '../git-reads/is-ancestor-or-equal.js';
 import {
   DEFAULT_ANCESTRY_TIMEOUT,
-  chooseBaseRef,
-  extractPRFromMergeMessage,
-  isAncestorOrEqual,
   readAncestryGraph,
-  readCommitFacts,
-} from '../ancestry.js';
+} from '../git-reads/read-ancestry-graph.js';
+import { readCommitFacts } from '../git-reads/read-commit-facts.js';
 
 vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 
-import { gitExec, gitPipe, shellExec } from '../executor/index.js';
+import { gitExec, gitPipe, shellExec } from '../index.js';
 
 vi.mock('execa', () => ({
   execa: vi.fn(),
@@ -250,7 +250,10 @@ describe('gitPipe', () => {
     stderr: string;
     exitCode: number;
   }) {
-    const mockPipe = vi.fn().mockResolvedValueOnce(result);
+    const mockPipe = vi.fn().mockResolvedValueOnce({
+      ...result,
+      pipedFrom: [{ stdout: '', stderr: '', exitCode: 0, failed: false }],
+    });
     mockExeca.mockReturnValueOnce({ pipe: mockPipe });
     return mockPipe;
   }
@@ -262,6 +265,7 @@ describe('gitPipe', () => {
       exitCode: undefined,
       failed: true,
       timedOut: true,
+      pipedFrom: [{ stdout: '', stderr: '', exitCode: 0, failed: false }],
     });
     mockExeca.mockReturnValueOnce({ pipe: mockPipe });
 
@@ -277,6 +281,7 @@ describe('gitPipe', () => {
       exitCode: undefined,
       failed: true,
       isMaxBuffer: true,
+      pipedFrom: [{ stdout: '', stderr: '', exitCode: 0, failed: false }],
     });
     mockExeca.mockReturnValueOnce({ pipe: mockPipe });
 
@@ -346,6 +351,64 @@ describe('gitPipe', () => {
       expect((err as LineLoreError).message).toContain('exit code 128');
     }
   });
+
+  it.each([
+    [
+      'timed out',
+      {
+        stdout: 'partial',
+        stderr: '',
+        exitCode: undefined,
+        failed: true,
+        timedOut: true,
+      },
+      LineLoreErrorCode.GIT_TIMEOUT,
+      'timed out',
+    ],
+    [
+      'exceeded maxBuffer',
+      {
+        stdout: 'cut off',
+        stderr: '',
+        exitCode: undefined,
+        failed: true,
+        isMaxBuffer: true,
+      },
+      LineLoreErrorCode.GIT_COMMAND_FAILED,
+      'did not finish',
+    ],
+    [
+      'exited with 128',
+      {
+        stdout: '',
+        stderr: 'fatal: bad revision',
+        exitCode: 128,
+        failed: true,
+      },
+      LineLoreErrorCode.GIT_COMMAND_FAILED,
+      'fatal: bad revision',
+    ],
+  ])(
+    'rejects when the producer %s behind a successful consumer',
+    async (_label, producer, code, message) => {
+      const mockPipe = vi.fn().mockResolvedValueOnce({
+        stdout: 'patchid abc123',
+        stderr: '',
+        exitCode: 0,
+        failed: false,
+        pipedFrom: [producer],
+      });
+      mockExeca.mockReturnValueOnce({ pipe: mockPipe });
+
+      const error = await gitPipe(['log', '-p'], ['patch-id']).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(LineLoreError);
+      expect((error as LineLoreError).code).toBe(code);
+      expect((error as LineLoreError).message).toContain(message);
+    },
+  );
 
   it('throws GIT_TIMEOUT when pipe times out', async () => {
     const timeoutError = new Error('timed out');

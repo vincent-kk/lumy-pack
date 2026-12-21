@@ -89,6 +89,28 @@ describe('trace() against real repositories', { timeout: 60000 }, () => {
     expect(prNode?.prUrl).toBeUndefined();
   });
 
+  it('regression FIX-001: leaves prUrl unset when the remote platform is unknown', async () => {
+    const repo = await RepoBuilder.create();
+    cleanups.push(() => rmSync(repo.path, { recursive: true, force: true }));
+    repo.addRemote('origin', 'https://dev.azure.com/org/project/_git/repo');
+    repo.commit({ 'base.txt': 'base\n' }, 'initial');
+    repo.branch('x');
+    repo.commit({ 'feature.txt': 'feature line\n' }, 'add feature');
+    repo.checkout('main');
+    repo.merge('x', 'Merged PR 99: add feature');
+
+    const result = await trace({
+      file: 'feature.txt',
+      line: 1,
+      cwd: repo.path,
+      noCache: true,
+    });
+
+    const prNode = result.nodes.find((n) => n.type === 'pull_request');
+    expect(prNode?.prNumber).toBe(99);
+    expect(prNode?.prUrl).toBeUndefined();
+  });
+
   it('regression A4: resolves an absolute file path through a symlinked temp directory', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'line-lore-a4-'));
     cleanups.push(() => rmSync(parent, { recursive: true, force: true }));

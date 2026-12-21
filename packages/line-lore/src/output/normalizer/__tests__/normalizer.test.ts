@@ -4,7 +4,7 @@ import {
   createErrorResponse,
   createPartialResponse,
   createSuccessResponse,
-} from '../normalizer.js';
+} from '../index.js';
 
 describe('createSuccessResponse', () => {
   it('creates a success response envelope', () => {

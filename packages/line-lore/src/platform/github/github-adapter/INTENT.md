@@ -7,7 +7,7 @@
 ## Conventions
 
 - 호스트 이름은 생성 옵션으로 받고 기본값만 github.com이다
-- API 요청은 `RequestScheduler`를 거치고, 속도 제한 상태면 조회하지 않는다
+- `getPRForCommit`만 `RequestScheduler.isRateLimited()`를 확인하고, 속도 제한 상태면 조회하지 않는다. `getRateLimit`은 조회한 한도를 스케줄러에 기록한다. 나머지 메서드는 `gh`를 직접 호출한다
 
 ## Boundaries
 
@@ -24,4 +24,4 @@
 ### Never do
 
 - 토큰 하드코딩이나 로그 출력
-- 스케줄러를 거치지 않는 API 호출
+- 속도 제한 상태에서 `getPRForCommit`이 `gh`를 호출하는 일

@@ -126,6 +126,34 @@ export async function gitPipe(
       reject: false,
     }).pipe('git', consumerArgs, { cwd, timeout, reject: false });
 
+    for (const producer of result.pipedFrom) {
+      throwIfUnfinished(
+        producer,
+        'git pipe producer',
+        LineLoreErrorCode.GIT_COMMAND_FAILED,
+        {
+          command: 'git',
+          args: pipeArgs,
+          timeout,
+          cwd,
+        },
+      );
+      const producerExitCode = producer.exitCode ?? 0;
+      if (producerExitCode !== 0) {
+        throw new LineLoreError(
+          LineLoreErrorCode.GIT_COMMAND_FAILED,
+          `git ${producerArgs[0]} failed with exit code ${producerExitCode}: ${producer.stderr}`,
+          {
+            command: 'git',
+            args: pipeArgs,
+            exitCode: producerExitCode,
+            stderr: producer.stderr,
+            cwd,
+          },
+        );
+      }
+    }
+
     throwIfUnfinished(result, 'git pipe', LineLoreErrorCode.GIT_COMMAND_FAILED, {
       command: 'git',
       args: pipeArgs,

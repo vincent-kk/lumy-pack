@@ -26,9 +26,10 @@ export function unquoteCPath(value: string): string {
   const body = value.slice(1, -1);
   const bytes: number[] = [];
   for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
+    const ch = String.fromCodePoint(body.codePointAt(i) ?? 0);
     if (ch !== '\\') {
       bytes.push(...Buffer.from(ch, 'utf-8'));
+      i += ch.length - 1;
       continue;
     }
     const octal = /^[0-7]{3}/.exec(body.slice(i + 1, i + 4));

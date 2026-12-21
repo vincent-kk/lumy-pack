@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AncestryGraph } from '../merge-chain/index.js';
+import type { AncestryGraph } from '../index.js';
 import {
   buildMergeChain,
   locateOnChain,
   readMergeOwner,
-} from '../merge-chain/index.js';
+} from '../index.js';
 
 const C = 'c0';
 

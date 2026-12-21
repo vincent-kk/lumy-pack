@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { commitDiffArgs } from '../commit-diff/index.js';
+import { commitDiffArgs } from '../index.js';
 
 describe('commitDiffArgs', () => {
   it('builds a first-parent show command without paths', () => {

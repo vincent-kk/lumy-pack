@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TraceFullResult } from '@/core/core.js';
-import { formatLlm } from '@/output/formats.js';
+import { formatLlm } from '@/output/formats/index.js';
 import {
   createErrorResponse,
   createPartialResponse,
   createSuccessResponse,
-} from '@/output/normalizer.js';
+} from '@/output/normalizer/index.js';
 
 /** Minimal TraceFullResult with one original_commit and one pull_request node. */
 function makeFullResult(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TraceFullResult } from '@/core/core.js';
-import { formatHuman, formatQuiet } from '@/output/formats.js';
+import { formatHuman, formatQuiet } from '@/output/formats/index.js';
 
 /** Minimal TraceFullResult with one original_commit and one pull_request node. */
 function makeFullResult(

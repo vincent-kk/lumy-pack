@@ -1,4 +1,4 @@
-import type { NormalizedResponse, OperatingLevel } from '../types/index.js';
+import type { NormalizedResponse, OperatingLevel } from '../../types/index.js';
 
 export function createSuccessResponse<T>(
   command: string,

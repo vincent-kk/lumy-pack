@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { TraceFullResult } from '@/core/core.js';
 
-import { formatHuman, formatJson, formatQuiet } from '../formats.js';
+import { formatHuman, formatJson, formatQuiet } from '../index.js';
 
 const mockResult: TraceFullResult = {
   nodes: [

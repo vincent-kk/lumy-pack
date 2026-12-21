@@ -21,6 +21,30 @@
         "paths": [
           "**/packages/line-lore/src"
         ]
+      },
+      {
+        "basename": "cache.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
+      },
+      {
+        "basename": "graph.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
+      },
+      {
+        "basename": "health.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
+      },
+      {
+        "basename": "trace.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
       }
     ]
   },

@@ -1,7 +1,7 @@
 import pc from 'picocolors';
 
-import type { TraceFullResult } from '../core/core.js';
-import type { TraceNode } from '../types/index.js';
+import type { TraceFullResult } from '../../core/index.js';
+import type { TraceNode } from '../../types/index.js';
 
 export function formatHuman(result: TraceFullResult): string {
   const lines: string[] = [];
@@ -26,7 +26,7 @@ export function formatJson(result: TraceFullResult): string {
 
 export function formatLlm(result: TraceFullResult, version: string): string {
   const { createSuccessResponse } =
-    require('./normalizer.js') as typeof import('./normalizer.js');
+    require('../normalizer/index.js') as typeof import('../normalizer/index.js');
   const response = createSuccessResponse(
     'trace',
     result,

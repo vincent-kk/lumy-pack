@@ -39,8 +39,8 @@ export type {
 export { LineLoreError, LineLoreErrorCode } from './errors/index.js';
 
 // Public API — Core functions
-export { clearCache, graph, health, trace } from './core/core.js';
-export type { TraceFullResult } from './core/core.js';
+export { clearCache, graph, health, trace } from './core/index.js';
+export type { TraceFullResult } from './core/index.js';
 
 // Public API — Issue graph
 export { traverseIssueGraph } from './core/issue-graph/index.js';

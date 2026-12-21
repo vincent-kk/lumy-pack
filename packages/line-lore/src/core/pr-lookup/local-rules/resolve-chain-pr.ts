@@ -5,11 +5,11 @@ import { extractPRFromMergeMessage } from '../../ancestry/index.js';
 import type { PRLookupResult } from '../types/pr-lookup-result.js';
 
 import { buildMessageAnswer } from './build-message-answer.js';
+import { GITHUB_MERGE_SUBJECT } from './github-merge-subject.js';
 import { isForeignOwner } from './is-foreign-owner.js';
 
 /** Upper bound on `getPRForCommit` calls for chain merges in one lookup. */
 const MAX_CHAIN_API_CALLS = 10;
-const GITHUB_MERGE_SUBJECT = /^Merge pull request #\d+ from /;
 
 /** Result of walking a merge chain: the accepted answer and the innermost refused merge as a `heuristic` answer. */
 export interface ChainResolution {

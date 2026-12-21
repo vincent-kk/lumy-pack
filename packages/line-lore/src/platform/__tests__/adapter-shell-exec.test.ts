@@ -173,6 +173,11 @@ describe('regression D4: getPRForCommit picks the earliest merged PR regardless 
     const pr = await new GitHubAdapter({ hostname: 'github.com' }).getPRForCommit('abc');
 
     expect(pr?.number).toBe(11);
+
+    const args = mockShellExec.mock.calls[0][1] as string[];
+    const jq = args[args.indexOf('--jq') + 1];
+    expect(jq).toContain('select(.merged_at != null)');
+    expect(jq).toContain('sort_by(.merged_at)');
   });
 
   it('GitLabAdapter returns !11 (develop, merged first) over !20 (main)', async () => {

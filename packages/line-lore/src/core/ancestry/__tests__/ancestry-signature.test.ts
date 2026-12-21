@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { RepoBuilder } from '../../../__tests__/helpers/repo-builder.js';
-import { readAncestryGraph, readCommitFacts } from '../ancestry.js';
+import { readAncestryGraph } from '../git-reads/read-ancestry-graph.js';
+import { readCommitFacts } from '../git-reads/read-commit-facts.js';
 import { locateOnChain } from '../merge-chain/index.js';
 
 describe('ancestry reads with log.showSignature=true and a signed merge', () => {

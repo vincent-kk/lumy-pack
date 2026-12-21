@@ -1,8 +1,13 @@
 import { Command } from 'commander';
 
-import { trace } from '../core/core.js';
-import { formatHuman, formatJson, formatLlm, formatQuiet } from '../output/formats.js';
-import { createErrorResponse } from '../output/normalizer.js';
+import { trace } from '../core/index.js';
+import {
+  createErrorResponse,
+  formatHuman,
+  formatJson,
+  formatLlm,
+  formatQuiet,
+} from '../output/index.js';
 import { LineLoreError } from '../errors/index.js';
 import type { TraceOptions } from '../types/index.js';
 

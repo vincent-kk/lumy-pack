@@ -3,9 +3,8 @@ import type { ChainLocation } from '../../ancestry/index.js';
 import type { PRLookupResult } from '../types/pr-lookup-result.js';
 
 import { buildMessageAnswer } from './build-message-answer.js';
+import { GITHUB_MERGE_SUBJECT } from './github-merge-subject.js';
 import { isForeignOwner } from './is-foreign-owner.js';
-
-const GITHUB_MERGE_NUMBER = /^Merge pull request #(\d+) from /;
 
 /**
  * Accept the number of a commit that is itself a `Merge pull request #N from` merge.
@@ -25,7 +24,7 @@ export function answerFromOwnMerge(
   location: ChainLocation,
   repoId: RepoIdentity | undefined,
 ): PRLookupResult | null {
-  const number = GITHUB_MERGE_NUMBER.exec(subject)?.[1];
+  const number = GITHUB_MERGE_SUBJECT.exec(subject)?.[1];
   if (!number) return null;
   if (location.position === 'off-chain' && isForeignOwner(subject, repoId)) {
     return null;

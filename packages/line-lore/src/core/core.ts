@@ -273,7 +273,9 @@ async function processEntry(
         prNumber: prInfo.number,
         prUrl:
           prInfo.url ||
-          (remote && !prInfo.refusedByOwnerCheck
+          (remote &&
+          remote.platform !== 'unknown' &&
+          !prInfo.refusedByOwnerCheck
             ? buildPullRequestUrl(remote, prInfo.number)
             : undefined),
         prTitle: prInfo.title || undefined,

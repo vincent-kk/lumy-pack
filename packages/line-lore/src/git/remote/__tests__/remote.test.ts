@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 
-import { detectPlatform, parseRemoteUrl } from '../remote/index.js';
+import { detectPlatform, parseRemoteUrl } from '../index.js';
 
 describe('parseRemoteUrl', () => {
   it('parses HTTPS GitHub URL', () => {
@@ -189,6 +189,26 @@ describe('parseRemoteUrl regressions', () => {
       expect(dump).not.toContain('user:pa');
     }
   });
+
+  it.each([
+    'https://user:pa#ss@github.com/o/r',
+    'https://user:pa?ss@github.com/o/r',
+  ])(
+    'regression D2: a # or ? in the password of %s is fully redacted',
+    (url) => {
+      let caught: unknown;
+      try {
+        parseRemoteUrl(url);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(LineLoreError);
+      const error = caught as LineLoreError;
+      const dump = `${error.message}${JSON.stringify(error.context)}`;
+      expect(dump).not.toContain('user:pa');
+      expect(dump).toContain('***@github.com/o/r');
+    },
+  );
 
   it('regression A3: repeated slashes in the path are collapsed', () => {
     const result = parseRemoteUrl('https://github.com//o//r');

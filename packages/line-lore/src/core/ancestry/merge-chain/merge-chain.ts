@@ -1,5 +1,5 @@
 /** One commit of an ancestry graph: its parents (first parent first) and subject. */
-export interface AncestryNode {
+interface AncestryNode {
   parents: string[];
   subject: string;
 }

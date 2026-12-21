@@ -159,6 +159,10 @@ describe('parsePorcelainOutput regression D1 / A1', () => {
     expect(unquoteCPath('"a\\tb\\"c\\\\d"')).toBe('a\tb"c\\d');
     expect(unquoteCPath('plain/path.ts')).toBe('plain/path.ts');
   });
+
+  it('regression FIX-017: keeps a raw astral character inside a quoted path intact', () => {
+    expect(unquoteCPath('"src/a\\"\u{1F600}b.ts"')).toBe('src/a"\u{1F600}b.ts');
+  });
 });
 
 describe('executeBlame regression D1 / A1 on a real repository', () => {
