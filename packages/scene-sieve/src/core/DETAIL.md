@@ -22,6 +22,7 @@
 ### Internal utility placement
 
 - `utils/` groups internal support so it is visually distinct from pipeline fractals. Filesystem and metadata helpers retain topic subdirectories and remain owned by core; consumers within core import their concrete files. This grouping adds no public entry point.
+- 파이프라인 단계는 각자 자식 프랙탈이고, 상수와 유틸리티는 소비자들의 최하위 공통 프랙탈에 둔다. 소비자가 없는 상수는 둘 주소가 없으므로 정의하지 않는다.
 
 ### 메타데이터 organ `utils/metadata/`
 
@@ -93,10 +94,6 @@
 - [ ] core 밖 소스에서 `core/<child>/…` concrete 파일을 import하는 곳이 없다(검증 파일 제외).
 - [ ] `index.ts`의 런타임 공개 심볼 집합은 자식 entry 심볼의 부분집합이며 타입은 소스 루트의 공유 계약만 재수출한다.
 
-## History
-
-- 2026-09-10 — 평면이던 core를 단계별 자식 프랙탈로 나누고 상수·유틸을 소비자의 최하위 공통 프랙탈로 옮겼다. 소비자가 없던 `MIN_IFRAME_COUNT`, `NORMALIZATION_MIN_PERCENTILE`, `NORMALIZATION_MAX_PERCENTILE`는 배치할 주소가 없어 삭제했다.
-
 ## Last Updated
 
-2026-12-22
+이 문서는 Requirements, API Contracts, Acceptance Criteria 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.

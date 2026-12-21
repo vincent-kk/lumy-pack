@@ -69,4 +69,4 @@ G(t) 그래프에서 의미 있는 프레임을 순수 함수로 선별한다. �
 
 ## Last Updated
 
-2026-09-10
+이 문서는 Requirements, API Contracts, Acceptance Criteria, Boundary Exemptions 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.

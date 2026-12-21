@@ -80,4 +80,4 @@ frames 입력과 file 모드의 GIF를 제외한 입력을 받아, 원본 길이
 
 ## Last Updated
 
-2026-12-22
+이 문서는 Requirements, API Contracts, Acceptance Criteria 가운데 하나가 바뀔 때, 그 코드를 바꾸기 전에 갱신한다.
