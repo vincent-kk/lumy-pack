@@ -2,6 +2,7 @@ import { filter, isTruthy } from '@winglet/common-utils';
 
 import type { RepoIdentity } from '../../cache/index.js';
 import { ShardedCache } from '../../cache/index.js';
+import { commitDiffArgs } from '../../git/commit-diff.js';
 import { gitPipe } from '../../git/executor.js';
 import type { GitExecOptions } from '../../types/index.js';
 
@@ -51,7 +52,7 @@ export async function computePatchId(
 
   try {
     const result = await gitPipe(
-      ['diff', `${commitSha}^..${commitSha}`],
+      commitDiffArgs(commitSha),
       ['patch-id', '--stable'],
       { cwd: options?.cwd, timeout: options?.timeout },
     );

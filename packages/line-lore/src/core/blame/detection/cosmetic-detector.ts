@@ -1,5 +1,6 @@
 import { filter, forEach, isTruthy, map } from '@winglet/common-utils';
 
+import { commitDiffArgs } from '../../../git/commit-diff.js';
 import { gitExec } from '../../../git/executor.js';
 import type { CosmeticReason, GitExecOptions } from '../../../types/index.js';
 
@@ -33,10 +34,7 @@ export async function getCosmeticDiff(
   filePath: string,
   options?: GitExecOptions,
 ): Promise<string> {
-  const result = await gitExec(
-    ['diff', `${commitSha}^..${commitSha}`, '--', filePath],
-    options,
-  );
+  const result = await gitExec(commitDiffArgs(commitSha, [filePath]), options);
   return result.stdout;
 }
 
