@@ -9,7 +9,8 @@ git 리모트 플랫폼(GitHub, GitLab, Enterprise 변형)을 감지하고 PR/�
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 및 `detectPlatformAdapter()` |
-| `platform.ts` | `RemoteInfo` 기반 어댑터 팩토리 |
+| `platform.ts` | 호스트 판별(git 설정 덮어쓰기)과 `RemoteInfo` 기반 어댑터 팩토리 |
+| `pr-url.ts` | 원격 정보와 PR 번호로 PR 주소 만들기 |
 | `github/` | GitHub 및 GitHub Enterprise 어댑터 |
 | `gitlab/` | GitLab 및 GitLab self-hosted 어댑터 |
 | `scheduler/` | API 요청 속도 제한 및 ETag 캐싱 |
