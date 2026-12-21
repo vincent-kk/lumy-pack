@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TraceFullResult } from '@/core/core.js';
-import { formatJson } from '@/output/formats.js';
+import { formatJson } from '@/output/formats/index.js';
 import { ALL_COMMANDS, TRACE_COMMAND } from '@/utils/command-registry.js';
 
 /** Minimal TraceFullResult with one original_commit and one pull_request node. */

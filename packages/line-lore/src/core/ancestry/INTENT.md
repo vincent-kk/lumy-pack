@@ -1,35 +1,35 @@
-# ancestry — 머지 커밋 탐색
+# ancestry — 머지 사슬 탐색
 
 ## Purpose
 
-`git log --merges`를 탐색하여 주어진 커밋 SHA를 도입한 머지 커밋을 찾는다. 머지 커밋 메시지에서 PR 번호를 추출한다.
+blame 커밋 c가 기준 참조의 첫 부모 사슬 위에 있는지 판정하고, 사슬 밖이면 c를 들여온 병합 사슬(바깥 → 안쪽)을 만든다. 병합 제목에서 PR 번호와 `from <owner>/` 소유자를 읽는다.
 
 ## Structure
 
 | 경로 | 역할 |
 |------|------|
-| `index.ts` | 배럴 익스포트 |
-| `ancestry.ts` | `findMergeCommits()` (bounded multi-candidate), `findMergeCommit()` (**deprecated**), `verifyMergeIntroducesCommit()`, `getCommitSubject()`, `extractPRFromMergeMessage()` |
+| `git-reads/` | git 호출: 커밋 사실 읽기, 기준 참조 고르기, 조상 그래프 읽기 |
+| `merge-chain/` | 순수 함수: 사슬 위치 판정과 병합 사슬 만들기(git 없이 맵만 받음) |
 
 ## Conventions
 
-- 지정된 ref(기본 HEAD)에서 머지 커밋 검색
-- `findMergeCommits()`는 first-parent 우선, full ancestry 보조 순서로 검증된 후보를 제한 개수만큼 반환
-- `verifyMergeIntroducesCommit` dual condition + fail-skip 정책으로 후보 머지 커밋 검증
-- `getCommitSubject`로 개별 커밋의 subject 조회 (squash merge 감지용)
+- 조상 그래프는 `git log --ancestry-path c..<base>` 한 번으로 읽어 메모리에서 판정한다
+- 기준 참조는 c가 `refs/remotes/<remote>/HEAD`의 조상이면 그 참조, 아니면 `HEAD`
 - `extractPRFromMergeMessage(subject, platform?)` — platform-aware 패턴 매칭으로 교차 플랫폼 오탐 방지
 
 ## Boundaries
 
 ### Always do
 
-- "Merge pull request #N" 및 "Merge branch" 패턴 모두 지원
-- 머지 커밋 미발견 시 `null` 반환
+- "Merge pull request #N", `(#N)`, GitLab, Azure DevOps 병합 제목을 모두 지원
+- 판정할 수 없으면 위치 미상으로 돌려주고 예외를 던지지 않음
 
 ### Ask first
 
 - 새로운 머지 메시지 패턴 추가
+- 기준 참조 순서 변경
 
 ### Never do
 
 - 특정 머지 전략 가정
+- 병합 후보마다 git 프로세스를 따로 띄우기

@@ -1,9 +1,14 @@
 import { Command } from 'commander';
 
-import { trace } from '../core/core.js';
-import { formatHuman, formatJson, formatLlm, formatQuiet } from '../output/formats.js';
-import { createErrorResponse } from '../output/normalizer.js';
-import { LineLoreError } from '../errors.js';
+import { trace } from '../core/index.js';
+import {
+  createErrorResponse,
+  formatHuman,
+  formatJson,
+  formatLlm,
+  formatQuiet,
+} from '../output/index.js';
+import { LineLoreError } from '../errors/index.js';
 import type { TraceOptions } from '../types/index.js';
 
 /** CLI-only output options (not part of the library API) */
@@ -13,7 +18,7 @@ interface CliOutputOptions {
   quiet?: boolean;
 }
 
-export function registerTraceCommand(program: Command): void {
+export function registerTraceCommand(program: Command, version: string): void {
   program
     .command('trace <file>')
     .description('Trace a file line to its originating or last-change PR')
@@ -64,7 +69,7 @@ export function registerTraceCommand(program: Command): void {
         } else if (cliOptions.json || cliOptions.output === 'json') {
           output = formatJson(result);
         } else if (cliOptions.output === 'llm') {
-          output = formatLlm(result);
+          output = formatLlm(result, version);
         } else {
           output = formatHuman(result);
         }
@@ -72,7 +77,7 @@ export function registerTraceCommand(program: Command): void {
         console.log(output);
       } catch (error) {
         if (error instanceof LineLoreError) {
-          const response = createErrorResponse('trace', error.code, error.message, 0);
+          const response = createErrorResponse('trace', error.code, error.message, 0, version);
           console.error(JSON.stringify(response));
           process.exit(1);
         }

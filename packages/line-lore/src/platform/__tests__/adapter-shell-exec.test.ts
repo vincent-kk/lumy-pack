@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GitHubAdapter } from '../github/github-adapter.js';
-import { GitHubEnterpriseAdapter } from '../github/github-enterprise-adapter.js';
-import { GitLabAdapter } from '../gitlab/gitlab-adapter.js';
-import { GitLabSelfHostedAdapter } from '../gitlab/gitlab-self-hosted-adapter.js';
+import { GitHubAdapter } from '../github/github-adapter/index.js';
+import { GitHubEnterpriseAdapter } from '../github/github-enterprise-adapter/index.js';
+import { GitLabAdapter } from '../gitlab/gitlab-adapter/index.js';
+import { GitLabSelfHostedAdapter } from '../gitlab/gitlab-self-hosted-adapter/index.js';
 
-vi.mock('../../git/executor.js', () => ({
+vi.mock('../../git/executor/index.js', () => ({
   shellExec: vi.fn(),
 }));
 
 async function getShellExecMock() {
-  const { shellExec } = await import('../../git/executor.js');
+  const { shellExec } = await import('../../git/executor/index.js');
   return shellExec as ReturnType<typeof vi.fn>;
 }
 
@@ -149,5 +149,49 @@ describe('GitLabSelfHostedAdapter uses shellExec with glab command', () => {
       expect.arrayContaining(['--hostname', 'gitlab.corp.com']),
       expect.any(Object),
     );
+  });
+});
+
+describe('regression D4: getPRForCommit picks the earliest merged PR regardless of branch', () => {
+  let mockShellExec: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    mockShellExec = await getShellExecMock();
+    mockShellExec.mockReset();
+  });
+
+  it('GitHubAdapter returns #11 (develop, merged first) over #20 (main)', async () => {
+    mockShellExec.mockResolvedValueOnce({
+      stdout: JSON.stringify([
+        { number: 11, title: 'a', user: 'u', html_url: 'u11', base: 'develop', merged_at: '2024-01-01T00:00:00Z' },
+        { number: 20, title: 'b', user: 'u', html_url: 'u20', base: 'main', merged_at: '2024-02-01T00:00:00Z' },
+      ]),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const pr = await new GitHubAdapter({ hostname: 'github.com' }).getPRForCommit('abc');
+
+    expect(pr?.number).toBe(11);
+
+    const args = mockShellExec.mock.calls[0][1] as string[];
+    const jq = args[args.indexOf('--jq') + 1];
+    expect(jq).toContain('select(.merged_at != null)');
+    expect(jq).toContain('sort_by(.merged_at)');
+  });
+
+  it('GitLabAdapter returns !11 (develop, merged first) over !20 (main)', async () => {
+    mockShellExec.mockResolvedValueOnce({
+      stdout: JSON.stringify([
+        { iid: 20, title: 'b', state: 'merged', merged_at: '2024-02-01T00:00:00Z', target_branch: 'main' },
+        { iid: 11, title: 'a', state: 'merged', merged_at: '2024-01-01T00:00:00Z', target_branch: 'develop' },
+      ]),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const pr = await new GitLabAdapter({ hostname: 'gitlab.com' }).getPRForCommit('abc');
+
+    expect(pr?.number).toBe(11);
   });
 });

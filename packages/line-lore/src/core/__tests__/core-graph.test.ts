@@ -7,11 +7,12 @@ import { graph } from '../core.js';
 
 // Module mocks
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -89,6 +90,17 @@ describe('graph()', () => {
     expect(prNode!.prNumber).toBe(42);
     expect(issueNode).toBeDefined();
     expect(issueNode!.issueNumber).toBe(10);
+  });
+
+  it('regression D7: forwards cwd to platform detection', async () => {
+    const adapter = createMockAdapter(true);
+    mockDetectPlatformAdapter.mockResolvedValue({ adapter });
+
+    await graph({ type: 'pr', number: 42, depth: 1, cwd: '/repo' });
+
+    expect(mockDetectPlatformAdapter).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: '/repo' }),
+    );
   });
 
   it('throws LineLoreError when not authenticated', async () => {

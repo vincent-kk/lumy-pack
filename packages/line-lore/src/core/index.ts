@@ -16,12 +16,7 @@ export {
   traceByAst,
 } from './ast-diff/index.js';
 
-export {
-  extractPRFromMergeMessage,
-  findMergeCommit,
-  findMergeCommits,
-} from './ancestry/index.js';
-export type { AncestryResult } from './ancestry/index.js';
+export { extractPRFromMergeMessage } from './ancestry/index.js';
 
 export {
   computePatchId,
@@ -32,7 +27,7 @@ export type { PatchIdResult } from './patch-id/index.js';
 
 export { lookupPR, resetPRCache } from './pr-lookup/index.js';
 
-export { clearCache, health, trace } from './core.js';
+export { clearCache, graph, health, trace } from './core.js';
 export type { TraceFullResult } from './core.js';
 
 export { traverseIssueGraph } from './issue-graph/index.js';

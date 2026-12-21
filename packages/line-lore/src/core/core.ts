@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
-import { dirname, isAbsolute, relative } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 
 import { map } from '@winglet/common-utils';
 
 import { isAstAvailable } from '../ast/index.js';
 import type { RepoIdentity } from '../cache/index.js';
 import { cleanupLegacyCache } from '../cache/index.js';
-import { LineLoreError, LineLoreErrorCode } from '../errors.js';
-import { gitExec } from '../git/executor.js';
-import { checkCloneStatus, checkGitHealth } from '../git/health.js';
-import { detectPlatformAdapter } from '../platform/index.js';
+import { LineLoreError, LineLoreErrorCode } from '../errors/index.js';
+import { checkCloneStatus, checkGitHealth, gitExec } from '../git/index.js';
+import { buildPullRequestUrl, detectPlatformAdapter } from '../platform/index.js';
 import type {
   AuthStatus,
   FeatureFlags,
@@ -24,7 +24,7 @@ import type {
   TraceMode,
   TraceOptions,
 } from '../types/index.js';
-import type { Confidence, TrackingMethod } from '../types/index.js';
+import type { TrackingMethod } from '../types/index.js';
 import { parseLineRange } from '../utils/line-range.js';
 
 import { traceByAst } from './ast-diff/index.js';
@@ -66,17 +66,6 @@ function resolvedViaToTrackingMethod(resolvedVia: ResolvedVia): TrackingMethod {
   }
 }
 
-function resolvedViaToConfidence(resolvedVia: ResolvedVia): Confidence {
-  switch (resolvedVia) {
-    case 'api':
-    case 'ancestry':
-      return 'exact';
-    case 'message':
-    case 'patch-id':
-      return 'heuristic';
-  }
-}
-
 function computeFeatureFlags(
   operatingLevel: OperatingLevel,
   options: TraceOptions,
@@ -102,23 +91,27 @@ async function resolveRepoIdentity(cwd?: string): Promise<RepoIdentity> {
   }
 }
 
+/**
+ * Rewrites a file target to be relative to its repository root.
+ *
+ * @param file - Absolute path, or a path relative to `cwd`.
+ * @param cwd - Directory that relative `file` resolves against (default: process working directory).
+ * @returns `{ file, cwd }` with `file` relative to the repository root found
+ * from the symlink-resolved target and `cwd` set to that root; the input
+ * unchanged when the target cannot be resolved or is not inside a repository.
+ */
 async function resolveFileContext(
   file: string,
   cwd?: string,
 ): Promise<{ file: string; cwd?: string }> {
-  if (cwd || !isAbsolute(file)) return { file, cwd };
-
-  const fileDir = dirname(file);
-
   try {
+    const target = isAbsolute(file) ? file : resolve(cwd ?? process.cwd(), file);
+    const real = await realpath(target);
     const result = await gitExec(['rev-parse', '--show-toplevel'], {
-      cwd: fileDir,
+      cwd: dirname(real),
     });
     const repoRoot = result.stdout.trim();
-    return {
-      file: relative(repoRoot, file),
-      cwd: repoRoot,
-    };
+    return { file: relative(repoRoot, real), cwd: repoRoot };
   } catch {
     return { file, cwd };
   }
@@ -220,7 +213,7 @@ async function processEntry(
   repoId: RepoIdentity,
   inflightPR: InflightPRMap,
   skipPatchIdScan?: boolean,
-  preferredBase?: string,
+  remote?: RemoteInfo | null,
 ): Promise<TraceNode[]> {
   const nodes: TraceNode[] = [];
   const traceMode = resolveTraceMode(options.mode);
@@ -265,8 +258,8 @@ async function processEntry(
     deep: featureFlags.deepTrace,
     repoId,
     skipPatchIdScan,
-    preferredBase,
     platform: adapter?.platform,
+    remote: options.remote ?? 'origin',
   };
 
   if (targetSha) {
@@ -276,9 +269,15 @@ async function processEntry(
         type: 'pull_request',
         sha: prInfo.mergeCommit,
         trackingMethod: resolvedViaToTrackingMethod(prInfo.resolvedVia),
-        confidence: resolvedViaToConfidence(prInfo.resolvedVia),
+        confidence: prInfo.confidence,
         prNumber: prInfo.number,
-        prUrl: prInfo.url || undefined,
+        prUrl:
+          prInfo.url ||
+          (remote &&
+          remote.platform !== 'unknown' &&
+          !prInfo.refusedByOwnerCheck
+            ? buildPullRequestUrl(remote, prInfo.number)
+            : undefined),
         prTitle: prInfo.title || undefined,
         mergedAt: prInfo.mergedAt,
       });
@@ -297,7 +296,7 @@ async function buildTraceNodes(
   execOptions: GitExecOptions,
   repoId: RepoIdentity,
   skipPatchIdScan?: boolean,
-  preferredBase?: string,
+  remote?: RemoteInfo | null,
 ): Promise<TraceNode[]> {
   // Inflight dedup: coalesce concurrent lookupPR calls for the same SHA.
   // If lookupPR dedup is needed elsewhere, lift this pattern into lookupPR itself (see Option C in ADR).
@@ -314,7 +313,7 @@ async function buildTraceNodes(
         repoId,
         inflightPR,
         skipPatchIdScan,
-        preferredBase,
+        remote,
       ),
     ),
   );
@@ -382,21 +381,6 @@ export async function trace(options: TraceOptions): Promise<TraceFullResult> {
     );
   }
 
-  // Detect current branch for PR selection context (once per trace call)
-  let preferredBase: string | undefined;
-  try {
-    const branchResult = await gitExec(
-      ['rev-parse', '--abbrev-ref', 'HEAD'],
-      execOptions,
-    );
-    const branch = branchResult.stdout.trim();
-    if (branch && branch !== 'HEAD') {
-      preferredBase = branch;
-    }
-  } catch {
-    // Detached HEAD or git failure — preferredBase stays undefined (oldest PR fallback)
-  }
-
   const nodes = await buildTraceNodes(
     blameAuth.analyzed,
     featureFlags,
@@ -405,7 +389,7 @@ export async function trace(options: TraceOptions): Promise<TraceFullResult> {
     execOptions,
     repoId,
     cloneStatus.partialClone || undefined,
-    preferredBase,
+    platform.remote,
   );
 
   return { nodes, operatingLevel, featureFlags, warnings };
@@ -414,6 +398,7 @@ export async function trace(options: TraceOptions): Promise<TraceFullResult> {
 export async function graph(options: GraphOptions): Promise<GraphResult> {
   const { adapter } = await detectPlatformAdapter({
     remoteName: options.remote,
+    cwd: options.cwd,
   });
   const auth = await adapter.checkAuth();
   if (!auth.authenticated) {

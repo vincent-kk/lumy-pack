@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { LineLoreError, LineLoreErrorCode } from '@/errors.js';
+import { LineLoreError, LineLoreErrorCode } from '@/errors/errors.js';
 
 import { parseLineRange } from '../line-range.js';
 

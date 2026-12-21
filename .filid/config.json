@@ -12,7 +12,38 @@
       {
         "basename": "cli.ts",
         "paths": [
-          "**/packages/scene-sieve/src"
+          "**/packages/scene-sieve/src",
+          "**/packages/line-lore/src"
+        ]
+      },
+      {
+        "basename": "version.ts",
+        "paths": [
+          "**/packages/line-lore/src"
+        ]
+      },
+      {
+        "basename": "cache.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
+      },
+      {
+        "basename": "graph.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
+      },
+      {
+        "basename": "health.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
+        ]
+      },
+      {
+        "basename": "trace.tsx",
+        "paths": [
+          "**/packages/line-lore/src/commands"
         ]
       }
     ]

@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 
-import { graph } from '../core/core.js';
-import { LineLoreError } from '../errors.js';
+import { graph } from '../core/index.js';
+import { LineLoreError } from '../errors/index.js';
 
 export function registerGraphCommand(program: Command): void {
   const graphCmd = program

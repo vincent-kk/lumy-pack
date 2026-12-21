@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 
-import { health } from '../core/core.js';
+import { health } from '../core/index.js';
 
 export function registerHealthCommand(program: Command): void {
   program

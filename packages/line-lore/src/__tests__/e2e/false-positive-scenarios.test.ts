@@ -10,7 +10,8 @@ import {
 } from '../helpers/mock-platform.js';
 import { RepoBuilder } from '../helpers/repo-builder.js';
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -112,12 +113,12 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
     repo.checkout('integration');
     repo.merge(
       'feature/add-helper',
-      'Merge pull request #20 from feature/add-helper',
+      'Merge pull request #20 from test/feature/add-helper',
     );
 
     // Merge integration into main (PR#100)
     repo.checkout('main');
-    repo.merge('integration', 'Merge pull request #100 from integration');
+    repo.merge('integration', 'Merge pull request #100 from test/integration');
 
     // Level 1 (unauthenticated) — relies on ancestry-path + verification
     const adapter = createUnauthenticatedAdapter();
@@ -238,7 +239,7 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
   it('Strategy reorder: Level 2 API direct lookup finds correct PR before ancestry', async () => {
     /**
      * Simple test: verify that at Level 2, getPRForCommit(commitSha) is called
-     * before findMergeCommit, and the correct PR is returned directly.
+     * before the ancestry graph is read, and the correct PR is returned directly.
      */
 
     // A: initial
@@ -293,10 +294,7 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
     expect(prNode!.prNumber).toBe(42);
 
     // Verify API was called with the blame commit SHA (Strategy 2: API direct)
-    expect(adapter.getPRForCommit).toHaveBeenCalledWith(
-      commitC,
-      expect.objectContaining({ preferredBase: 'main' }),
-    );
+    expect(adapter.getPRForCommit).toHaveBeenCalledWith(commitC);
   });
 
   it('FP-1: squash merge + branch reuse — does not return later branch PR', async () => {
@@ -897,7 +895,7 @@ describe('False Positive Scenarios', { timeout: 60000 }, () => {
      * - PR#20 (base: main, merged later — umbrella/release PR)
      *
      * Expected: PR#10 (oldest = most direct), NOT PR#20 (default branch).
-     * This tests the preferredBase > oldest selection logic.
+     * This tests the earliest-merged selection logic.
      */
 
     repo.commit(

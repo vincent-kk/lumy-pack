@@ -6,6 +6,8 @@ export interface GraphOptions {
   depth?: number;
   /** Git remote name to use for platform detection (default: 'origin') */
   remote?: string;
+  /** Repository directory used for platform detection (default: process working directory) */
+  cwd?: string;
 }
 
 export interface GraphResult {

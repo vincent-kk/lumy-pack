@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TraceFullResult } from '@/core/core.js';
-import { formatLlm } from '@/output/formats.js';
+import { formatLlm } from '@/output/formats/index.js';
 import {
   createErrorResponse,
   createPartialResponse,
   createSuccessResponse,
-} from '@/output/normalizer.js';
+} from '@/output/normalizer/index.js';
 
 /** Minimal TraceFullResult with one original_commit and one pull_request node. */
 function makeFullResult(
@@ -47,7 +47,7 @@ describe('E12: Output format — LLM and normalizer', () => {
   describe('createSuccessResponse', () => {
     it('sets tool to "line-lore", status to "success", and valid ISO 8601 timestamp', () => {
       const data = { value: 'test' };
-      const response = createSuccessResponse('trace', data, 2);
+      const response = createSuccessResponse('trace', data, 2, '1.2.3');
 
       expect(response.tool).toBe('line-lore');
       expect(response.status).toBe('success');
@@ -61,7 +61,7 @@ describe('E12: Output format — LLM and normalizer', () => {
     });
 
     it('includes warnings and cacheHit hint when provided', () => {
-      const response = createSuccessResponse('trace', {}, 1, {
+      const response = createSuccessResponse('trace', {}, 1, '1.2.3', {
         warnings: [
           'Platform CLI not authenticated. Running in Level 1 (local only).',
         ],
@@ -77,7 +77,7 @@ describe('E12: Output format — LLM and normalizer', () => {
 
   describe('createPartialResponse', () => {
     it('sets status to "partial" and includes partialData and warnings', () => {
-      const response = createPartialResponse('trace', { nodes: [] }, 1, [
+      const response = createPartialResponse('trace', { nodes: [] }, 1, '1.2.3', [
         'some warning',
       ]);
 
@@ -96,6 +96,7 @@ describe('E12: Output format — LLM and normalizer', () => {
         'GIT_NOT_FOUND',
         'Git repository not found',
         0,
+        '1.2.3',
         { recoverable: false, suggestion: 'Run from inside a git repository' },
       );
 
@@ -116,6 +117,7 @@ describe('E12: Output format — LLM and normalizer', () => {
         'UNKNOWN',
         'unknown error',
         0,
+        '1.2.3',
       );
       expect(response.error!.recoverable).toBe(false);
     });
@@ -129,6 +131,7 @@ describe('E12: Output format — LLM and normalizer', () => {
         'trace',
         result,
         result.operatingLevel,
+        '1.2.3',
       );
       const output = JSON.stringify(response);
 
@@ -154,6 +157,7 @@ describe('E12: Output format — LLM and normalizer', () => {
         'trace',
         result,
         result.operatingLevel,
+        '1.2.3',
         {
           warnings: result.warnings,
         },

@@ -10,7 +10,8 @@ import {
 } from '../helpers/mock-platform.js';
 import { RepoBuilder } from '../helpers/repo-builder.js';
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -149,7 +150,7 @@ describe('E1: Merge Commit trace', { timeout: 30000 }, () => {
     expect(prNode).toBeDefined();
     expect(prNode!.prNumber).toBe(42);
     expect(prNode!.trackingMethod).toBe('ancestry-path');
-    expect(prNode!.confidence).toBe('exact');
+    expect(prNode!.confidence).toBe('structural');
   });
 
   it('finds PR via API with full details (Level 2)', async () => {

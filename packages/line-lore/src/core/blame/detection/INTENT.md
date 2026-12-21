@@ -9,7 +9,7 @@
 | 경로 | 역할 |
 |------|------|
 | `index.ts` | 배럴 익스포트 |
-| `cosmetic-detector.ts` | `isCosmeticDiff()` 및 `getCosmeticDiff()` |
+| `cosmetic-detector/` | `isCosmeticDiff()` 및 `getCosmeticDiff()` |
 
 ## Conventions
 

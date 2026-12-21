@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { gitExec } from '@/git/executor.js';
+import { gitExec } from '@/git/executor/executor.js';
 import { detectPlatformAdapter } from '@/platform/index.js';
 import type { PlatformAdapter } from '@/types/index.js';
 
@@ -8,11 +8,12 @@ import { health } from '../core.js';
 
 // Module mocks
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isAstAvailable } from '@/ast/index.js';
-import { gitExec } from '@/git/executor.js';
+import { gitExec } from '@/git/executor/executor.js';
 import { detectPlatformAdapter } from '@/platform/index.js';
 import type { PRInfo, PlatformAdapter } from '@/types/index.js';
 
@@ -16,18 +16,19 @@ import { resetPRCache } from '../pr-lookup/pr-lookup.js';
 
 const mockStore = new Map<string, unknown>();
 
-vi.mock('@/git/executor.js', () => ({
+vi.mock('@/git/executor/executor.js', () => ({
   gitExec: vi.fn(),
 }));
 
-vi.mock('@/git/health.js', () => ({
+vi.mock('@/git/health/health.js', () => ({
   checkCloneStatus: vi
     .fn()
     .mockResolvedValue({ partialClone: false, shallow: false }),
   checkGitHealth: vi.fn(),
 }));
 
-vi.mock('@/platform/index.js', () => ({
+vi.mock('@/platform/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/index.js')>()),
   detectPlatformAdapter: vi.fn(),
 }));
 
@@ -79,7 +80,6 @@ const mockIsAstAvailable = isAstAvailable as ReturnType<typeof vi.fn>;
 const COMMIT_SHA = 'aaaa1111111111111111111111111111111111aa';
 const MERGE_SHA = 'bbbb2222222222222222222222222222222222bb';
 const PARENT1 = 'cccc3333333333333333333333333333333333cc';
-const PARENT2 = 'dddd4444444444444444444444444444444444dd';
 
 /**
  * Build a minimal git blame --porcelain block for one line.
@@ -168,21 +168,19 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 2;\n`),
     );
-    // Call 4: branch detection (rev-parse --abbrev-ref HEAD)
-    mockGitExec.mockResolvedValueOnce(gitOk('main'));
-    // Call 5: git log --merges --ancestry-path (findMergeCommit)
+    // Call 4: readCommitFacts — human-committed subject, so no L1 confirmation
     mockGitExec.mockResolvedValueOnce(
-      gitOk(
-        `${MERGE_SHA} ${PARENT1} ${PARENT2} Merge pull request #42 from feature/my-feature\n`,
-      ),
+      gitOk(`${PARENT1}\x1fwork in progress\x1fDev\x1fdev@example.com`),
     );
-    // Call 6: isAncestor(target, firstParent) → not ancestor (exit code 1)
+    // Call 5: chooseBaseRef — not an ancestor of the remote HEAD (exit code 1) → HEAD
     mockGitExec.mockResolvedValueOnce(
       Promise.resolve({ stdout: '', stderr: '', exitCode: 1 }),
     );
-    // Call 7: isAncestor(target, secondParent) → is ancestor (exit code 0)
+    // Call 6: readAncestryGraph — one merge whose second parent is the blamed commit
     mockGitExec.mockResolvedValueOnce(
-      Promise.resolve({ stdout: '', stderr: '', exitCode: 0 }),
+      gitOk(
+        `${MERGE_SHA}\x1f${PARENT1} ${COMMIT_SHA}\x1fMerge pull request #42 from feature/my-feature\n`,
+      ),
     );
 
     const result = await trace({ file: 'src/foo.ts', line: 1 });
@@ -223,7 +221,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+  const x = 1;  \n`),
     );
-    // Call 4: findMergeCommit → no merge
+    // Call 4: local rules read commit facts and ancestry graph → no merge
     mockGitExec.mockResolvedValueOnce(gitEmpty());
 
     const result = await trace({ file: 'src/foo.ts', line: 1 });
@@ -265,7 +263,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const x = 42;\n`),
     );
-    // Call 4: findMergeCommit → empty (no ancestry path)
+    // Call 4: local rules → empty (no ancestry path)
     mockGitExec.mockResolvedValueOnce(gitEmpty());
     // execa mock already rejects (patch-id fails) — adapter.getPRForCommit will be used
 
@@ -294,7 +292,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+const y = 1;\n`),
     );
-    // Call 4: findMergeCommit → empty
+    // Call 4: local rules → empty
     mockGitExec.mockResolvedValueOnce(gitEmpty());
 
     const result = await trace({ file: 'src/foo.ts', line: 1 });
@@ -327,7 +325,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(gitOk(blameOutput));
     // Call 2: git blame (change: dual-blame cross-validation)
     mockGitExec.mockResolvedValueOnce(gitOk(blameOutput));
-    // Call 3+: getCosmeticDiff for SHA_A and SHA_B, branch detection, findMergeCommit, etc.
+    // Call 3+: getCosmeticDiff for SHA_A and SHA_B, local rules, etc.
     mockGitExec.mockResolvedValue(gitEmpty());
 
     const result = await trace({ file: 'src/foo.ts', line: 1, endLine: 3 });
@@ -368,7 +366,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(
       gitOk(`@@ -1,1 +1,1 @@\n-const x = 1;\n+  const x = 1;  \n`),
     );
-    // Call 4: findMergeCommit → empty
+    // Call 4: local rules → empty
     mockGitExec.mockResolvedValueOnce(gitEmpty());
 
     const result = await trace({ file: 'src/foo.ts', line: 1, noAst: true });
@@ -394,7 +392,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(gitOk(buildBlamePorcelain(COMMIT_SHA)));
     mockGitExec.mockResolvedValueOnce(gitOk(buildBlamePorcelain(COMMIT_SHA))); // change blame
     mockGitExec.mockResolvedValueOnce(gitEmpty()); // getCosmeticDiff
-    mockGitExec.mockResolvedValueOnce(gitEmpty()); // findMergeCommit
+    mockGitExec.mockResolvedValueOnce(gitEmpty()); // local rules
 
     const result = await trace({ file: 'src/foo.ts', line: 1 });
 
@@ -414,7 +412,7 @@ describe('trace() — pipeline orchestrator integration', () => {
     mockGitExec.mockResolvedValueOnce(gitOk(buildBlamePorcelain(COMMIT_SHA)));
     // getCosmeticDiff returns empty diff — no hunks → isCosmetic=false
     mockGitExec.mockResolvedValueOnce(gitOk(''));
-    mockGitExec.mockResolvedValueOnce(gitEmpty()); // findMergeCommit
+    mockGitExec.mockResolvedValueOnce(gitEmpty()); // local rules
 
     const result = await trace({ file: 'src/foo.ts', line: 1 });
 

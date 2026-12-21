@@ -1,3 +1,4 @@
-export { gitExec, gitPipe, shellExec } from './executor.js';
-export { detectPlatform, getRemoteInfo, parseRemoteUrl } from './remote.js';
-export { checkCloneStatus, checkGitHealth } from './health.js';
+export { gitExec, gitPipe, shellExec } from './executor/index.js';
+export { detectPlatform, getRemoteInfo, parseRemoteUrl } from './remote/index.js';
+export { checkCloneStatus, checkGitHealth } from './health/index.js';
+export { commitDiffArgs } from './commit-diff/index.js';

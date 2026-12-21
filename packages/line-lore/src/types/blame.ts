@@ -14,9 +14,14 @@ export interface BlameResult {
   lineContent: string;
   /** Final line number in the current file */
   finalLine: number;
-  /** Original filename if the line was moved/renamed */
+  /** Whether the blamed commit is a boundary commit (blame stopped at it) */
+  isBoundary?: boolean;
+  /**
+   * Path of the line in the blamed commit, set only when it differs from the
+   * file that was requested (rename or copy); otherwise undefined
+   */
   originalFile?: string;
-  /** Original line number before any moves/renames */
+  /** Line number in the blamed commit; set only when originalFile is set */
   originalLine?: number;
 }
 
