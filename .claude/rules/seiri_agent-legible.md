@@ -1,6 +1,6 @@
 # Agent-Legible Code
 
-> **Precedence**: repository instructions (CLAUDE.md, project rules) > repository conventions > this rule > seiri defaults — the higher source wins. Code is read by agents and newcomers with no tribal memory: what a file does not show, they guess. Applies when the change will land in version control.
+> **Precedence**: repository instructions (CLAUDE.md, project rules) > repository conventions > this rule > seiri defaults. Code is read by agents and newcomers with no tribal memory: what a file does not show, they guess. Applies when the change will land in version control.
 
 ## 1. State the invisible wiring
 

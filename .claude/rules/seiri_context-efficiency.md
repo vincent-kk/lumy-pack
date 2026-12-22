@@ -1,10 +1,10 @@
 # Context Efficiency
 
-> **Precedence**: repository instructions (CLAUDE.md, project rules) > repository conventions > this rule > seiri defaults — the higher source wins. Context is the scarcest resource in an agent session: performance degrades as it fills, and every wasted read crowds out instructions already given. These rules bias toward fewer, deliberate reads — when genuinely disoriented, one broad read beats three wrong guesses.
+> **Precedence**: repository instructions (CLAUDE.md, project rules) > repository conventions > this rule > seiri defaults. Performance degrades as context fills, so prefer fewer, deliberate reads.
 
 ## 1. Generated artifacts are search-only
 
-Build output is not source: search it to trace a symbol, never read it wholesale, never edit it — an edit there disappears on the next build, and the deliverable for a wrong generated file is a change to its generator or template. Dependency sources and type definitions are canonical references; a lockfile is never hand-edited — change the manifest and regenerate through the package manager.
+Search build output to trace a symbol; never read it wholesale and never edit it — the deliverable for a wrong generated file is a change to its generator or template. Dependency sources and type definitions are canonical references; a lockfile is never hand-edited — change the manifest and regenerate through the package manager.
 
 ## 2. Capture once, re-read with a reason
 

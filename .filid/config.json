@@ -7,31 +7,14 @@
       "ecmascript"
     ]
   },
+  "resolution": {
+    "aliases": [
+      { "from": "@/*", "to": "packages/line-lore/src/*" },
+      { "from": "@lumy-pack/shared", "to": "packages/shared/src/index.ts" }
+    ]
+  },
   "rules": {
-    "organ-no-intentmd": {
-      "enabled": true,
-      "severity": "error"
-    },
-    "module-entry-point": {
-      "enabled": true,
-      "severity": "warning"
-    },
-    "max-depth": {
-      "enabled": true,
-      "severity": "error"
-    },
-    "circular-dependency": {
-      "enabled": true,
-      "severity": "error"
-    },
-    "pure-function-isolation": {
-      "enabled": true,
-      "severity": "error"
-    },
-    "zero-peer-file": {
-      "enabled": true,
-      "severity": "warning"
-    }
+    "organ-no-intentmd": "error"
   },
   "structure": {
     "allowedPeers": [
@@ -42,36 +25,11 @@
           "**/packages/line-lore/src"
         ]
       },
-      {
-        "basename": "version.ts",
-        "paths": [
-          "**/packages/line-lore/src"
-        ]
-      },
-      {
-        "basename": "cache.tsx",
-        "paths": [
-          "**/packages/line-lore/src/commands"
-        ]
-      },
-      {
-        "basename": "graph.tsx",
-        "paths": [
-          "**/packages/line-lore/src/commands"
-        ]
-      },
-      {
-        "basename": "health.tsx",
-        "paths": [
-          "**/packages/line-lore/src/commands"
-        ]
-      },
-      {
-        "basename": "trace.tsx",
-        "paths": [
-          "**/packages/line-lore/src/commands"
-        ]
-      }
+      "**/packages/line-lore/src/version.ts",
+      "**/packages/line-lore/src/commands/cache.tsx",
+      "**/packages/line-lore/src/commands/graph.tsx",
+      "**/packages/line-lore/src/commands/health.tsx",
+      "**/packages/line-lore/src/commands/trace.tsx"
     ]
   }
 }

@@ -19,7 +19,7 @@ paths:
 
 # Test Validity
 
-> **Precedence**: repository instructions (CLAUDE.md, project rules) > repository conventions > this rule > seiri defaults — the higher source wins. A passing test is evidence only if it could have failed. Applies when the change will land in version control.
+> **Precedence**: repository instructions (CLAUDE.md, project rules) > repository conventions > this rule > seiri defaults. A passing test is evidence only if it could have failed. Applies when the change will land in version control.
 
 ## 1. A test proves a change only by failing without it
 
@@ -35,7 +35,7 @@ A snapshot captured from buggy code certifies the bug. A regenerated snapshot is
 
 ## 4. Every clause of a fix is load-bearing
 
-For each clause, some test breaks when it is removed; a clause no test requires is untested or unnecessary. The same check applies to defensive code in module internals — a guard no internal path can reach is scope creep in a safety vest. Trust-boundary validation (public APIs, user input, external data) is exempt: exported symbols cannot enumerate their callers.
+For each clause, some test breaks when it is removed; a clause no test requires is untested or unnecessary. The same check applies to defensive code in module internals: a guard no internal path can reach is scope creep. Trust-boundary validation (public APIs, user input, external data) is exempt: exported symbols cannot enumerate their callers.
 
 ## 5. Tests are curated, not accumulated
 
@@ -43,4 +43,4 @@ A per-file or per-suite limit this repository declares wins. Otherwise a growing
 
 ---
 
-**This rule is working if:** your tests fail before your fixes and pass after; snapshot diffs are explained; skipped tests say why. **This rule is wrong for you if:** the code is a throwaway spike that will never be committed — then remember only that a test you never saw fail proves nothing either way.
+**This rule is working if:** your tests fail before your fixes and pass after; snapshot diffs are explained; skipped tests say why. **This rule is wrong for you if:** the code is a throwaway spike that will never be committed — then remember only that a test you never saw fail proves nothing.
